@@ -6,7 +6,9 @@ import { HistoryView } from './components/HistoryView';
 import { JoinLobbyView, WaitingLobbyView } from './components/LobbyView';
 import { MatchDetailView } from './components/MatchDetailView';
 import { MatchSetup } from './components/MatchSetup';
+import { PinGate } from './components/PinGate';
 import { useMatchSync } from './hooks/useMatchSync';
+import { checkDeviceAccess, type DeviceAccessState } from './services/access';
 import { registerPwaAutoUpdate } from './services/pwa';
 import { isSpeechMuted, setSpeechMuted, unlockSpeech } from './services/speech';
 import type { MatchBundle } from './types/darts';
@@ -29,6 +31,17 @@ export function App() {
   const [selectedHistoryBundle, setSelectedHistoryBundle] = useState<MatchBundle | null>(null);
   const [joinCodeParam, setJoinCodeParam] = useState('');
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
+  const [accessState, setAccessState] = useState<'checking' | DeviceAccessState>('checking');
+
+  useEffect(() => {
+    let active = true;
+    checkDeviceAccess().then((state) => {
+      if (active) setAccessState(state);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
 
   const matchActiveRef = useRef(false);
   useEffect(() => {
@@ -95,6 +108,23 @@ export function App() {
   const isHost = matchSync.matchPlayers.some(
     (mp) => mp.player_id === localPlayerId && mp.is_host
   );
+
+  if (accessState === 'checking') {
+    return (
+      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-zinc-950 text-zinc-400">
+        <img
+          src="./logo.png"
+          alt="BaDi Darts"
+          className="h-14 w-14 rounded-2xl object-cover opacity-90 ring-1 ring-emerald-500/30"
+        />
+        <span className="text-xs font-semibold tracking-wide">BaDi Darts wird geladen...</span>
+      </div>
+    );
+  }
+
+  if (accessState === 'locked') {
+    return <PinGate onUnlocked={() => setAccessState('approved')} />;
+  }
 
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-50">

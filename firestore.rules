@@ -5,15 +5,43 @@ rules_version = '2';
 // ===============================================================
 //
 // Prototype Notice & Access Model:
-// This is a private friends/family dart scoreboard app with NO
-// mandatory login (Firebase Auth is not currently configured).
-// Per explicit user request, match history is publicly readable
-// and clients may create players/matches, join matches, record
-// throws, and mark throws as undone without authentication.
-// Because there is no authenticated identity, ownership/RBAC
-// checks cannot be enforced yet; strict schema, type, size,
-// immutability, parent-existence, and state-transition validation
-// are enforced on every create and update. Deletes are disabled.
+// This app uses Firebase Anonymous Authentication combined with a
+// server-side Club-PIN SHA-256 hash check and per-device server-side
+// rate limiting to prevent anonymous bot flooding.
+// - All access is denied by default at the root.
+// - `/_config/access` holds the secret Club-PIN SHA-256 hash. It is
+//   never readable, updatable, or deletable by clients and can only be
+//   created once (first-time bootstrap before public launch).
+// - `/members/{uid}` proves that an authenticated anonymous device has
+//   submitted the matching Club-PIN hash and stores server-enforced
+//   rate-limit timestamps (`last_player_at`, `last_match_at`).
+// - All scoreboard collections (`players`, `matches`, `match_players`,
+//   `throws`) require `isApprovedMember()`.
+// - Deletes are disabled across all collections.
+// - Note: Because approved devices share the club scoreboard, they can
+//   read and append to shared matches/players. Strict schema, type,
+//   size, range, immutability, parent-existence, and state-transition
+//   validation are enforced on every create and update.
+//
+// Collection: _config (Document: access)
+// Document ID: access
+// Fields:
+//   - pin_hash: string (required, immutable, 64-char lowercase hex SHA-256)
+//   - created_at: timestamp (required, immutable, must equal request.time)
+// Operations: create once only when authenticated and missing (read, update, delete disallowed)
+//
+// Collection: members
+// Document ID: {uid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, immutable, matches {uid})
+//   - pin_hash: string (required, immutable, 64-char lowercase hex SHA-256;
+//       must match /_config/access.pin_hash on create)
+//   - created_at: timestamp (required, immutable, must equal request.time on create)
+//   - last_player_at: timestamp (required, epoch 0 on create; mutable alone
+//       to request.time with >= 2s cooldown)
+//   - last_match_at: timestamp (required, epoch 0 on create; mutable alone
+//       to request.time with >= 5s cooldown)
+// Operations: read (owner), create (owner + PIN hash match), update (owner + rate limit only), delete disallowed
 //
 // Collection: players
 // Document ID: {playerId} (UUID string, 1..64 chars)
@@ -22,7 +50,7 @@ rules_version = '2';
 //   - name: string (required, immutable, 1..40 chars)
 //   - avatar_color: string (required, immutable, hex #rrggbb)
 //   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
-// Operations: read, create (update & delete disallowed)
+// Operations: read (approved), create (approved + batched members/{uid}.last_player_at == request.time)
 //
 // Collection: matches
 // Document ID: {matchId} (UUID string, 1..64 chars)
@@ -42,7 +70,8 @@ rules_version = '2';
 //   - current_turn_player_id: string (1..64 chars) | null (required, mutable)
 //   - winner_id: string (1..64 chars) | null (required, mutable; must be null unless status == 'finished')
 //   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
-// Operations: read, create, update (only status, current_turn_player_id, winner_id; delete disallowed)
+// Operations: read (approved), create (approved + batched members/{uid}.last_match_at == request.time),
+//             update (approved; only status, current_turn_player_id, winner_id), delete disallowed
 //
 // Subcollection: matches/{matchId}/match_players
 // Document ID: {matchPlayerId} (UUID string, 1..64 chars)
@@ -50,18 +79,18 @@ rules_version = '2';
 //   - id: string (required, immutable, matches matchPlayerId, 1..64 chars)
 //   - match_id: string (required, immutable, matches matchId, 1..64 chars)
 //   - player_id: string (required, immutable, 1..64 chars)
-//   - turn_order: int (required, immutable, 0..20)
+//   - turn_order: int (required, immutable, 0..7)
 //   - is_host: bool (required, immutable)
 //   - player: map (required, immutable, { id, name, avatar_color, created_at }, player.id == player_id)
-// Operations: read, create (parent match must exist after batch; update & delete disallowed)
+// Operations: read (approved), create (approved + parent match existsAfter), update & delete disallowed
 //
 // Subcollection: matches/{matchId}/throws
 // Document ID: {throwId} (UUID string, 1..64 chars)
 // Fields:
 //   - id: string (required, immutable, matches throwId, 1..64 chars)
 //   - match_id: string (required, immutable, matches matchId, 1..64 chars)
-//   - leg_number: int (required, immutable, 1..99)
-//   - round_number: int (required, immutable, 1..999)
+//   - leg_number: int (required, immutable, 1..15)
+//   - round_number: int (required, immutable, 1..300)
 //   - player_id: string (required, immutable, 1..64 chars)
 //   - dart_index: int (required, immutable, 1 | 2 | 3)
 //   - segment: int (required, immutable, 0..20 or 25)
@@ -70,9 +99,11 @@ rules_version = '2';
 //   - is_bust: bool (required, immutable)
 //   - is_undone: bool (required, must be false on create; update only false -> true)
 //   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
-// Operations: read, create (parent match must exist), update (only is_undone false->true; delete disallowed)
+// Operations: read (approved), create (approved + parent match exists and status == 'playing'),
+//             update (approved; only is_undone false->true), delete disallowed
 //
-// Supported Client Queries (src/services/repository.ts):
+// Supported Client Queries (src/services/access.ts, src/services/repository.ts):
+//   - members/{uid}: getDoc by auth.uid
 //   - players: orderBy('name', 'asc')
 //   - matches: getDoc by id, where('join_code', '==', code) limit(1), orderBy('created_at', 'desc') limit(n), onSnapshot
 //   - matches/{matchId}/match_players: orderBy('turn_order', 'asc'), onSnapshot
@@ -87,11 +118,21 @@ service cloud.firestore {
     // Helper Functions
     // ===============================================================
 
-    // Note: Authentication is intentionally omitted because this app
-    // currently runs without Firebase Auth (private friends/family
-    // prototype with explicit open access). Re-introduce isAuthenticated()
-    // and ownership checks (match owner / participant UIDs) before
-    // sharing broadly on the public internet.
+    // Check if the request carries a valid Firebase Auth identity
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated device owns the given UID path
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the authenticated device has passed Club-PIN verification
+    function isApprovedMember() {
+      return isAuthenticated() &&
+             exists(/databases/$(database)/documents/members/$(request.auth.uid));
+    }
 
     // Validate required fields exist on a map
     function hasRequiredFieldsOn(mapData, fields) {
@@ -133,6 +174,13 @@ service cloud.firestore {
       return val == null || isValidId(val);
     }
 
+    // Validate lowercase SHA-256 hex digest (64 chars)
+    function isValidSha256Hex(val) {
+      return val is string &&
+             val.size() == 64 &&
+             val.matches("^[0-9a-f]{64}$");
+    }
+
     // Validate hex color string (#rrggbb, case-insensitive)
     function isValidHexColor(color) {
       return color is string &&
@@ -150,7 +198,6 @@ service cloud.firestore {
 
     // Validate ISO 8601 date-time string format (<= 40 chars).
     // NOTE: Validates format only, not logical calendar validity (e.g., Feb 31).
-    // Consider migrating created_at to Firestore Timestamp when refactoring.
     function isValidDateString(dateStr) {
       return dateStr is string &&
              dateStr.size() >= 19 &&
@@ -161,6 +208,36 @@ service cloud.firestore {
     // ===============================================================
     // Domain Validators (used in both create and update)
     // ===============================================================
+
+    function isValidAccessConfig(data) {
+      let allowedFields = ['pin_hash', 'created_at'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             isValidSha256Hex(data.pin_hash) &&
+             data.created_at is timestamp;
+    }
+
+    function isValidMember(data, uid) {
+      let allowedFields = ['uid', 'pin_hash', 'created_at', 'last_player_at', 'last_match_at'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             data.uid is string &&
+             data.uid == uid &&
+             isValidSha256Hex(data.pin_hash) &&
+             data.created_at is timestamp &&
+             data.last_player_at is timestamp &&
+             data.last_match_at is timestamp;
+    }
+
+    function isValidMemberRateLimitUpdate() {
+      let affected = request.resource.data.diff(resource.data).affectedKeys();
+      return (affected.hasOnly(['last_player_at']) &&
+              request.resource.data.last_player_at == request.time &&
+              request.resource.data.last_player_at >= resource.data.last_player_at + duration.value(2, 's')) ||
+             (affected.hasOnly(['last_match_at']) &&
+              request.resource.data.last_match_at == request.time &&
+              request.resource.data.last_match_at >= resource.data.last_match_at + duration.value(5, 's'));
+    }
 
     // Shared validator for a Player object (top-level or embedded in match_players)
     function isValidPlayerData(data, expectedId) {
@@ -246,7 +323,7 @@ service cloud.firestore {
              isValidId(data.player_id) &&
              data.turn_order is int &&
              data.turn_order >= 0 &&
-             data.turn_order <= 20 &&
+             data.turn_order <= 7 &&
              data.is_host is bool &&
              isValidPlayerData(data.player, data.player_id);
     }
@@ -287,10 +364,10 @@ service cloud.firestore {
              data.match_id == matchId &&
              data.leg_number is int &&
              data.leg_number >= 1 &&
-             data.leg_number <= 99 &&
+             data.leg_number <= 15 &&
              data.round_number is int &&
              data.round_number >= 1 &&
-             data.round_number <= 999 &&
+             data.round_number <= 300 &&
              isValidId(data.player_id) &&
              data.dart_index is int &&
              data.dart_index in [1, 2, 3] &&
@@ -304,21 +381,51 @@ service cloud.firestore {
     // Collection Rules
     // ===============================================================
 
-    // Players registry (no PII; display name & avatar color only)
-    match /players/{playerId} {
-      allow read: if true;
-      allow create: if isValidPlayer(request.resource.data, playerId);
-      allow update: if false;
+    // Server-only Club-PIN SHA-256 hash document (write-once bootstrap; never client-readable)
+    match /_config/access {
+      allow read, update, delete: if false;
+      allow create: if isAuthenticated() &&
+                       !exists(/databases/$(database)/documents/_config/access) &&
+                       isValidAccessConfig(request.resource.data) &&
+                       request.resource.data.created_at == request.time;
+    }
+
+    // Device membership proof & server-enforced rate-limit timestamps
+    match /members/{uid} {
+      allow read: if isOwner(uid);
+      allow create: if isOwner(uid) &&
+                       isValidMember(request.resource.data, uid) &&
+                       request.resource.data.pin_hash ==
+                         get(/databases/$(database)/documents/_config/access).data.pin_hash &&
+                       request.resource.data.created_at == request.time &&
+                       request.resource.data.last_player_at == timestamp.value(0) &&
+                       request.resource.data.last_match_at == timestamp.value(0);
+      allow update: if isOwner(uid) &&
+                       isValidMember(request.resource.data, uid) &&
+                       areImmutableFieldsUnchanged(['uid', 'pin_hash', 'created_at']) &&
+                       isValidMemberRateLimitUpdate();
       allow delete: if false;
     }
 
-    // Matches (publicly readable scoreboard & history; strictly validated writes)
+    // Players registry (no PII; display name & avatar color only)
+    match /players/{playerId} {
+      allow read: if isApprovedMember();
+      allow create: if isApprovedMember() &&
+                       isValidPlayer(request.resource.data, playerId) &&
+                       getAfter(/databases/$(database)/documents/members/$(request.auth.uid)).data.last_player_at == request.time;
+      allow update, delete: if false;
+    }
+
+    // Matches (approved club devices only; rate-limited creation & validated transitions)
     match /matches/{matchId} {
-      allow read: if true;
-      allow create: if isValidMatch(request.resource.data, matchId) &&
+      allow read: if isApprovedMember();
+      allow create: if isApprovedMember() &&
+                       isValidMatch(request.resource.data, matchId) &&
                        request.resource.data.status in ['lobby', 'playing'] &&
-                       request.resource.data.winner_id == null;
-      allow update: if isValidMatch(request.resource.data, matchId) &&
+                       request.resource.data.winner_id == null &&
+                       getAfter(/databases/$(database)/documents/members/$(request.auth.uid)).data.last_match_at == request.time;
+      allow update: if isApprovedMember() &&
+                       isValidMatch(request.resource.data, matchId) &&
                        request.resource.data.diff(resource.data).affectedKeys()
                          .hasOnly(['status', 'current_turn_player_id', 'winner_id']) &&
                        areImmutableFieldsUnchanged([
@@ -337,20 +444,23 @@ service cloud.firestore {
 
       // Match participants (existsAfter supports batched match + players creation)
       match /match_players/{matchPlayerId} {
-        allow read: if true;
-        allow create: if isValidMatchPlayer(request.resource.data, matchId, matchPlayerId) &&
+        allow read: if isApprovedMember();
+        allow create: if isApprovedMember() &&
+                         isValidMatchPlayer(request.resource.data, matchId, matchPlayerId) &&
                          existsAfter(/databases/$(database)/documents/matches/$(matchId));
-        allow update: if false;
-        allow delete: if false;
+        allow update, delete: if false;
       }
 
-      // Throw log (append-only; undo flips is_undone strictly from false -> true)
+      // Throw log (append-only while match is playing; undo flips is_undone strictly false -> true)
       match /throws/{throwId} {
-        allow read: if true;
-        allow create: if isValidThrow(request.resource.data, matchId, throwId) &&
+        allow read: if isApprovedMember();
+        allow create: if isApprovedMember() &&
+                         isValidThrow(request.resource.data, matchId, throwId) &&
                          request.resource.data.is_undone == false &&
-                         exists(/databases/$(database)/documents/matches/$(matchId));
-        allow update: if isValidThrow(request.resource.data, matchId, throwId) &&
+                         exists(/databases/$(database)/documents/matches/$(matchId)) &&
+                         get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'playing';
+        allow update: if isApprovedMember() &&
+                         isValidThrow(request.resource.data, matchId, throwId) &&
                          request.resource.data.diff(resource.data).affectedKeys()
                            .hasOnly(['is_undone']) &&
                          resource.data.is_undone == false &&

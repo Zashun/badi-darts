@@ -7,12 +7,13 @@ import {
   onSnapshot,
   orderBy,
   query,
+  serverTimestamp,
   setDoc,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
-import { db, isFirebaseConfigured } from './firebase';
+import { auth, db, isFirebaseConfigured } from './firebase';
 import type {
   GameMode,
   MatchBundle,
@@ -96,8 +97,25 @@ export async function createPlayer(name: string, avatarColor: string): Promise<P
     return newPlayer;
   }
 
-  await setDoc(doc(db, 'players', newPlayer.id), newPlayer);
-  return newPlayer;
+  const uid = auth?.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Gerät ist nicht freigeschaltet. Bitte Club-PIN eingeben.');
+  }
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'players', newPlayer.id), newPlayer);
+    batch.update(doc(db, 'members', uid), { last_player_at: serverTimestamp() });
+    await batch.commit();
+    return newPlayer;
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
+    if (code.includes('permission-denied')) {
+      throw new Error('Bitte kurz warten (Rate-Limit: max. 1 neuer Spieler alle 2 Sekunden).');
+    }
+    throw err;
+  }
 }
 
 export interface CreateMatchInput {
@@ -148,12 +166,27 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
     return { match, matchPlayers, throws: [] };
   }
 
-  const batch = writeBatch(db);
-  batch.set(doc(db, 'matches', match.id), match);
-  for (const mp of matchPlayers) {
-    batch.set(doc(db, 'matches', match.id, 'match_players', mp.id), mp);
+  const uid = auth?.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Gerät ist nicht freigeschaltet. Bitte Club-PIN eingeben.');
   }
-  await batch.commit();
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'matches', match.id), match);
+    for (const mp of matchPlayers) {
+      batch.set(doc(db, 'matches', match.id, 'match_players', mp.id), mp);
+    }
+    batch.update(doc(db, 'members', uid), { last_match_at: serverTimestamp() });
+    await batch.commit();
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
+    if (code.includes('permission-denied')) {
+      throw new Error('Bitte kurz warten (Rate-Limit: max. 1 neues Match alle 5 Sekunden).');
+    }
+    throw err;
+  }
 
   return { match, matchPlayers, throws: [] };
 }

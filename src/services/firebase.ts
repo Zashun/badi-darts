@@ -1,4 +1,6 @@
 import { initializeApp, type FirebaseApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaV3Provider } from 'firebase/app-check';
+import { getAuth, type Auth } from 'firebase/auth';
 import { getFirestore, type Firestore } from 'firebase/firestore';
 
 const firebaseConfig = {
@@ -11,6 +13,9 @@ const firebaseConfig = {
   appId: (import.meta.env.VITE_FIREBASE_APP_ID as string | undefined)?.trim() ?? '',
 };
 
+const recaptchaSiteKey =
+  (import.meta.env.VITE_FIREBASE_RECAPTCHA_SITE_KEY as string | undefined)?.trim() ?? '';
+
 export const isFirebaseConfigured = Boolean(
   firebaseConfig.apiKey &&
     firebaseConfig.projectId &&
@@ -21,4 +26,16 @@ export const firebaseApp: FirebaseApp | null = isFirebaseConfigured
   ? initializeApp(firebaseConfig)
   : null;
 
+if (firebaseApp && recaptchaSiteKey && typeof window !== 'undefined') {
+  try {
+    initializeAppCheck(firebaseApp, {
+      provider: new ReCaptchaV3Provider(recaptchaSiteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  } catch {
+    // Keep app functional if App Check fails to initialize
+  }
+}
+
+export const auth: Auth | null = firebaseApp ? getAuth(firebaseApp) : null;
 export const db: Firestore | null = firebaseApp ? getFirestore(firebaseApp) : null;

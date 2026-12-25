@@ -1,0 +1,100 @@
+import { onAuthStateChanged, signInAnonymously, type User } from 'firebase/auth';
+import { doc, getDoc, serverTimestamp, setDoc, Timestamp } from 'firebase/firestore';
+import { auth, db, isFirebaseConfigured } from './firebase';
+
+const PIN_PEPPER = 'badi-darts-v1:';
+
+export type DeviceAccessState = 'local' | 'approved' | 'locked';
+
+export async function hashClubPin(pin: string): Promise<string> {
+  const normalized = pin.trim();
+  const data = new TextEncoder().encode(`${PIN_PEPPER}${normalized}`);
+  const digest = await crypto.subtle.digest('SHA-256', data);
+  return Array.from(new Uint8Array(digest))
+    .map((b) => b.toString(16).padStart(2, '0'))
+    .join('');
+}
+
+function waitForInitialAuthUser(): Promise<User | null> {
+  if (!auth) return Promise.resolve(null);
+  if (auth.currentUser) return Promise.resolve(auth.currentUser);
+  return new Promise((resolve) => {
+    const unsub = onAuthStateChanged(
+      auth!,
+      (user) => {
+        unsub();
+        resolve(user);
+      },
+      () => {
+        unsub();
+        resolve(null);
+      }
+    );
+  });
+}
+
+export async function ensureAnonymousUser(): Promise<User | null> {
+  if (!auth) return null;
+  const existing = await waitForInitialAuthUser();
+  if (existing) return existing;
+  const cred = await signInAnonymously(auth);
+  return cred.user;
+}
+
+export async function checkDeviceAccess(): Promise<DeviceAccessState> {
+  if (!isFirebaseConfigured || !db || !auth) {
+    return 'local';
+  }
+
+  try {
+    const user = await ensureAnonymousUser();
+    if (!user) return 'locked';
+    const memberSnap = await getDoc(doc(db, 'members', user.uid));
+    return memberSnap.exists() ? 'approved' : 'locked';
+  } catch {
+    return 'locked';
+  }
+}
+
+export async function unlockDeviceWithPin(
+  pin: string
+): Promise<{ ok: boolean; error?: string }> {
+  if (!isFirebaseConfigured || !db || !auth) {
+    return { ok: true };
+  }
+
+  const trimmed = pin.trim();
+  if (!/^\d{6}$/.test(trimmed)) {
+    return { ok: false, error: 'Bitte 6 Ziffern eingeben.' };
+  }
+
+  try {
+    const user = await ensureAnonymousUser();
+    if (!user) {
+      return { ok: false, error: 'Anonyme Anmeldung fehlgeschlagen.' };
+    }
+
+    const pinHash = await hashClubPin(trimmed);
+    const epoch = Timestamp.fromMillis(0);
+
+    await setDoc(doc(db, 'members', user.uid), {
+      uid: user.uid,
+      pin_hash: pinHash,
+      created_at: serverTimestamp(),
+      last_player_at: epoch,
+      last_match_at: epoch,
+    });
+
+    return { ok: true };
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
+    if (code.includes('permission-denied')) {
+      return { ok: false, error: 'Falscher Club-PIN.' };
+    }
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'Prüfung fehlgeschlagen.',
+    };
+  }
+}
