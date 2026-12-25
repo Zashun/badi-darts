@@ -5,7 +5,8 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 ## Tech-Stack
 - Frontend: React 19, TypeScript (strict), Vite 6, Tailwind CSS v4, Framer Motion, Lucide Icons, `qrcode.react`
 - Backend / Sync: **Firebase Cloud Firestore** (Modular SDK v11+, Realtime `onSnapshot`), LocalStorage-Fallback ohne `.env`
-- PWA: `public/manifest.json`, `public/sw.js` (`badi-darts-v2`), `public/logo.png`, `icon-192.png`, `icon-512.png`
+- PWA: `public/manifest.json`, `public/sw.js` (Build-Time Cache-Stamping + Auto-Update), `public/logo.png`, `icon-192.png`, `icon-512.png`
+- Live-URL / CI: `https://zashun.github.io/badi-darts/` (`.github/workflows/deploy.yml` bei Push auf `main`)
 - Audio / Haptik: Web Speech API (`de-DE`, Autoplay-Unlock bei Klick), `navigator.vibrate`
 - Tests: Vitest (`npm test`)
 
@@ -17,8 +18,11 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `firestore.indexes.json` – Index-Konfiguration (alle App-Queries nutzen Single-Field-Auto-Indizes)
 - `.env.example` – 6 `VITE_FIREBASE_*` Variablen (API Key, Auth Domain, Project ID, Storage Bucket, Sender ID, App ID)
 - `public/logo.png` – Offizielles BaDi-Darts-Logo (aus `BaDi Darts LOGO.jpeg` in 256px, Icons in 192px/512px)
+- `scripts/stamp-sw.mjs` – Stempelt `__SW_CACHE_VERSION__` in `dist/sw.js` beim Build für zuverlässige Auto-Updates
+- `.github/workflows/deploy.yml` – Test, GitHub-Pages-Build (`/badi-darts/`) + Firebase-Secrets & Auto-Deploy
 - `src/index.css` – Tailwind v4, `color-scheme: dark`, `touch-action: manipulation`, Safe-Area-Helpers
-- `src/main.tsx` – React-Root + Prod Service-Worker-Registrierung (`./sw.js`)
+- `src/main.tsx` – React-Root
+- `src/services/pwa.ts` – Auto-Update-SW-Registrierung (sofort im Menü, 1-Tap-Banner im aktiven Match)
 - `src/App.tsx` – Top-Level Navigation (`play`/`join`/`history`), `?join=CODE` Deep-Link, Mute-State
 - `src/types/darts.ts` – DB-Typen, Match-Settings, `MatchState`, `ThrowEvent`, `VisitGroup`
 - `src/game/constants.ts` – Echte Board-Reihenfolge, SVG-Koordinaten, Dart-Labels, deutsche Speech-Texte

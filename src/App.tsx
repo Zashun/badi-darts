@@ -1,4 +1,5 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { RefreshCw } from 'lucide-react';
 import { ActiveMatchView } from './components/ActiveMatchView';
 import { Header, type AppTab } from './components/Header';
 import { HistoryView } from './components/HistoryView';
@@ -6,6 +7,7 @@ import { JoinLobbyView, WaitingLobbyView } from './components/LobbyView';
 import { MatchDetailView } from './components/MatchDetailView';
 import { MatchSetup } from './components/MatchSetup';
 import { useMatchSync } from './hooks/useMatchSync';
+import { registerPwaAutoUpdate } from './services/pwa';
 import { isSpeechMuted, setSpeechMuted, unlockSpeech } from './services/speech';
 import type { MatchBundle } from './types/darts';
 
@@ -26,6 +28,19 @@ export function App() {
   const [isSpectator, setIsSpectator] = useState(false);
   const [selectedHistoryBundle, setSelectedHistoryBundle] = useState<MatchBundle | null>(null);
   const [joinCodeParam, setJoinCodeParam] = useState('');
+  const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
+
+  const matchActiveRef = useRef(false);
+  useEffect(() => {
+    matchActiveRef.current = Boolean(activeMatchId);
+  }, [activeMatchId]);
+
+  useEffect(() => {
+    return registerPwaAutoUpdate({
+      isMatchActive: () => matchActiveRef.current,
+      onUpdateReady: (apply) => setApplyUpdate(() => apply),
+    });
+  }, []);
 
   const matchSync = useMatchSync(activeMatchId);
 
@@ -83,6 +98,19 @@ export function App() {
 
   return (
     <div className="min-h-dvh bg-zinc-950 text-zinc-50">
+      {applyUpdate && (
+        <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/50 bg-zinc-900/95 px-4 py-2 text-xs font-bold text-emerald-300 shadow-2xl backdrop-blur-md">
+          <span>Neue Version verfügbar</span>
+          <button
+            type="button"
+            onClick={() => applyUpdate()}
+            className="flex min-h-[30px] items-center gap-1 rounded-full bg-emerald-500 px-3 text-[11px] font-black text-zinc-950 active:scale-95"
+          >
+            <RefreshCw className="h-3 w-3" />
+            Jetzt aktualisieren
+          </button>
+        </div>
+      )}
       <Header
         activeTab={activeTab}
         onTabChange={handleTabChange}

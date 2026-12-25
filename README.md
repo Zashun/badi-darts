@@ -2,6 +2,10 @@
 
 Moderne, mobile-first **Dart-Scoreboard PWA** mit React, TypeScript, Tailwind CSS, Framer Motion, Lucide Icons, deutscher Sprachausgabe (Web Speech API) und Echtzeit-Sync via **Firebase Cloud Firestore**.
 
+**Live spielen (Web-App / PWA):** https://zashun.github.io/badi-darts/
+
+> Auf dem Handy einfach im Browser öffnen und über *„Zum Startbildschirm hinzufügen“* als App installieren. Neue Deployments auf `main` werden per **GitHub Actions** automatisch veröffentlicht und von der PWA automatisch aktualisiert.
+
 ## Features
 - **High-Contrast Dark Mode & Thumb-Zone UX** (große Touch-Buttons ≥ 48px, Haptik-Feedback, BaDi Darts Logo)
 - **Einklappbare SVG-Dartscheibe** mit exakter Segment-Reihenfolge und animiertem Pfeilflug
