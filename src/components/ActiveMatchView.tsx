@@ -376,231 +376,252 @@ export function ActiveMatchView({
         </div>
       </div>
 
-      {/* Upper half: Scoreboard + Collapsible SVG Dartboard + Collapsible Live History */}
-      <div className="no-scrollbar flex-1 overflow-y-auto px-2.5 py-2 sm:px-4">
-        <div className="mx-auto flex max-w-5xl flex-col gap-2 md:flex-row md:items-start md:gap-4">
-          <div className="w-full space-y-2 md:flex-1">
-            <Scoreboard matchState={matchState} />
+      {/* Main Content Area:
+          - Mobile portrait (< md): stacked (Scoreboard + Board + Live History on top, Sticky Thumb-Zone Keypad below)
+          - Tablet landscape & PC (>= md): full-height 2-column dashboard (Left: Scoreboard + Board + History, Right: Ergonomic Keypad or Spectator Chat) */}
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row md:overflow-hidden">
+        {/* Left / Top Column: Scoreboard + Dartboard + Collapsible Live History */}
+        <div className="no-scrollbar flex-1 overflow-y-auto px-2.5 py-2 sm:px-4 md:py-3">
+          <div className="mx-auto flex max-w-5xl flex-col gap-2.5 xl:grid xl:grid-cols-12 xl:items-start xl:gap-4">
+            <div className="w-full space-y-2.5 xl:col-span-7">
+              <Scoreboard matchState={matchState} />
 
-            {/* Collapsible Live Throw History */}
-            <div className="rounded-2xl border border-zinc-800/90 bg-zinc-900/70">
-              <button
-                type="button"
-                onClick={() => setHistoryOpen((o) => !o)}
-                className="flex min-h-[36px] w-full items-center justify-between px-3 py-1.5 text-xs font-bold text-zinc-300"
-              >
-                <span className="flex items-center gap-1.5">
-                  <History className="h-3.5 w-3.5 text-emerald-400" />
-                  <span>Live-Historie ({matchState.visits.length} Aufnahmen)</span>
-                </span>
-                {historyOpen ? (
-                  <ChevronUp className="h-4 w-4 text-zinc-400" />
-                ) : (
-                  <ChevronDown className="h-4 w-4 text-zinc-400" />
-                )}
-              </button>
-
-              {historyOpen && (
-                <div className="max-h-44 space-y-1 overflow-y-auto border-t border-zinc-800/80 px-2.5 py-2">
-                  {recentVisits.length === 0 ? (
-                    <p className="py-2 text-center text-xs text-zinc-500">
-                      Noch keine abgeschlossenen Aufnahmen.
-                    </p>
+              {/* Collapsible Live Throw History */}
+              <div className="rounded-2xl border border-zinc-800/90 bg-zinc-900/70">
+                <button
+                  type="button"
+                  onClick={() => setHistoryOpen((o) => !o)}
+                  className="flex min-h-[38px] w-full items-center justify-between px-3 py-1.5 text-xs font-bold text-zinc-300"
+                >
+                  <span className="flex items-center gap-1.5">
+                    <History className="h-3.5 w-3.5 text-emerald-400" />
+                    <span>Live-Historie ({matchState.visits.length} Aufnahmen)</span>
+                  </span>
+                  {historyOpen ? (
+                    <ChevronUp className="h-4 w-4 text-zinc-400" />
                   ) : (
-                    recentVisits.map((visit) => (
-                      <div
-                        key={visit.key}
-                        className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/80 px-2.5 py-1.5 text-xs"
-                      >
-                        <div className="flex min-w-0 items-center gap-1.5">
-                          <span className="font-mono text-[10px] font-bold text-zinc-500">
-                            R{visit.roundNumber}
-                          </span>
-                          <span
-                            className="h-2 w-2 shrink-0 rounded-full"
-                            style={{ backgroundColor: visit.playerColor }}
-                          />
-                          <span className="truncate font-bold text-zinc-200">
-                            {visit.playerName}
-                          </span>
-                        </div>
-                        <div className="flex shrink-0 items-center gap-1">
-                          {visit.darts.map((d) => (
-                            <span
-                              key={d.id}
-                              className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200"
-                            >
-                              {formatDartLabel(d.segment, d.multiplier)}
-                            </span>
-                          ))}
-                          <span
-                            className={`min-w-[36px] text-right font-mono text-xs font-black tabular-nums ${
-                              visit.isBust
-                                ? 'text-rose-400'
-                                : visit.isCheckout
-                                  ? 'text-emerald-400'
-                                  : visit.is180
-                                    ? 'text-amber-300'
-                                    : 'text-zinc-100'
-                            }`}
-                          >
-                            {visit.isBust
-                              ? 'BUST'
-                              : visit.isCheckout
-                                ? `CO ${visit.visitSum}`
-                                : visit.visitSum}
-                          </span>
-                        </div>
-                      </div>
-                    ))
+                    <ChevronDown className="h-4 w-4 text-zinc-400" />
                   )}
+                </button>
+
+                {historyOpen && (
+                  <div className="max-h-44 space-y-1 overflow-y-auto border-t border-zinc-800/80 px-2.5 py-2 md:max-h-56">
+                    {recentVisits.length === 0 ? (
+                      <p className="py-2 text-center text-xs text-zinc-500">
+                        Noch keine abgeschlossenen Aufnahmen.
+                      </p>
+                    ) : (
+                      recentVisits.map((visit) => (
+                        <div
+                          key={visit.key}
+                          className="flex items-center justify-between gap-2 rounded-lg bg-zinc-950/80 px-2.5 py-1.5 text-xs"
+                        >
+                          <div className="flex min-w-0 items-center gap-1.5">
+                            <span className="font-mono text-[10px] font-bold text-zinc-500">
+                              R{visit.roundNumber}
+                            </span>
+                            <span
+                              className="h-2 w-2 shrink-0 rounded-full"
+                              style={{ backgroundColor: visit.playerColor }}
+                            />
+                            <span className="truncate font-bold text-zinc-200">
+                              {visit.playerName}
+                            </span>
+                          </div>
+                          <div className="flex shrink-0 items-center gap-1">
+                            {visit.darts.map((d) => (
+                              <span
+                                key={d.id}
+                                className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200"
+                              >
+                                {formatDartLabel(d.segment, d.multiplier)}
+                              </span>
+                            ))}
+                            <span
+                              className={`min-w-[36px] text-right font-mono text-xs font-black tabular-nums ${
+                                visit.isBust
+                                  ? 'text-rose-400'
+                                  : visit.isCheckout
+                                    ? 'text-emerald-400'
+                                    : visit.is180
+                                      ? 'text-amber-300'
+                                      : 'text-zinc-100'
+                              }`}
+                            >
+                              {visit.isBust
+                                ? 'BUST'
+                                : visit.isCheckout
+                                  ? `CO ${visit.visitSum}`
+                                  : visit.visitSum}
+                            </span>
+                          </div>
+                        </div>
+                      ))
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
+
+            <div className="w-full xl:col-span-5">
+              <Dartboard
+                isOpen={boardOpen}
+                onToggleOpen={() => setBoardOpen((o) => !o)}
+                lastAnimatedDart={lastAnimatedDart}
+                currentVisitThrows={matchState.currentVisitThrows}
+                interactive={!inputDisabled}
+                onSegmentClick={(seg, mult) => {
+                  unlockSpeech();
+                  submitDart(seg, mult);
+                }}
+                maxWidthClass={
+                  effectiveSpectator
+                    ? 'max-w-[300px] sm:max-w-[360px] md:max-w-[380px] xl:max-w-[440px]'
+                    : 'max-w-[230px] sm:max-w-[280px] md:max-w-[310px] xl:max-w-[360px]'
+                }
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Right / Bottom Column: Thumb-Zone Keypad (Players) */}
+        {!effectiveSpectator && !matchState.isFinished && !isAborted && (
+          <div className="pb-safe shrink-0 border-t border-zinc-800/90 bg-zinc-950/95 px-2.5 pt-2 md:flex md:w-[370px] md:flex-col md:justify-center md:overflow-y-auto md:border-l md:border-t-0 md:px-4 md:py-3 lg:w-[420px] xl:w-[450px]">
+            <div className="mx-auto w-full max-w-2xl">
+              {!match.is_single_device && !isMyTurn && (
+                <div className="mb-2 flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs">
+                  <span className="font-semibold text-zinc-300">
+                    Am Zug: <strong className="text-emerald-400">{activePlayerObj?.player.name}</strong>
+                  </span>
+                  {isHostDevice && (
+                    <button
+                      type="button"
+                      onClick={() => setHostCanScoreAll(true)}
+                      className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-zinc-200"
+                    >
+                      Für ihn eingeben
+                    </button>
+                  )}
+                </div>
+              )}
+
+              <Keypad
+                matchState={matchState}
+                disabled={inputDisabled}
+                onDart={async (seg, mult) => {
+                  unlockSpeech();
+                  return submitDart(seg, mult);
+                }}
+                onVisitScore={async (score) => {
+                  unlockSpeech();
+                  return submitVisitScore(score);
+                }}
+                onSkipVisit={async () => {
+                  unlockSpeech();
+                  return skipRemainingVisit();
+                }}
+                onUndo={undoLastThrow}
+              />
+            </div>
+          </div>
+        )}
+
+        {/* Right / Bottom Column: Spectator Footer + Live Voice Chat */}
+        {effectiveSpectator && !matchState.isFinished && !isAborted && (
+          <div className="pb-safe shrink-0 border-t border-zinc-800 bg-zinc-950 px-3 py-2 md:flex md:w-[330px] md:flex-col md:justify-between md:border-l md:border-t-0 md:p-3 lg:w-[370px]">
+            <div className="mx-auto flex w-full max-w-2xl flex-col gap-2 md:h-full">
+              {isChatEnabled ? (
+                <>
+                  <div className="hidden items-center justify-between border-b border-zinc-800 pb-2 md:flex">
+                    <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-sky-300">
+                      <MessageSquare className="h-3.5 w-3.5" />
+                      Zuschauer-Chat
+                    </span>
+                    <span className="text-[10px] font-semibold text-zinc-500">
+                      Ohne Zahlen · Live vorgelesen
+                    </span>
+                  </div>
+
+                  {chatMessages.length > 0 ? (
+                    <div className="no-scrollbar flex max-h-16 flex-col gap-1 overflow-y-auto rounded-xl bg-zinc-900/70 px-2.5 py-1.5 text-[11px] md:max-h-none md:flex-1 md:gap-2 md:p-3 md:text-xs">
+                      {(chatMessages.length > 20 ? chatMessages.slice(-20) : chatMessages).map((m) => (
+                        <div key={m.id} className="break-words text-zinc-300">
+                          <strong className="text-sky-300">{m.sender_name}:</strong> {m.text}
+                        </div>
+                      ))}
+                    </div>
+                  ) : (
+                    <div className="hidden flex-1 items-center justify-center rounded-xl bg-zinc-900/40 p-4 text-center text-xs text-zinc-500 md:flex">
+                      Schreib eine Nachricht ohne Zahlen – sie wird beim Host live vorgelesen!
+                    </div>
+                  )}
+
+                  {chatError && (
+                    <div className="text-center text-[11px] font-semibold text-rose-400">
+                      {chatError}
+                    </div>
+                  )}
+
+                  <div className="flex flex-row gap-1.5 md:flex-col">
+                    <input
+                      type="text"
+                      value={chatName}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\d/g, '').slice(0, 20);
+                        setChatName(val);
+                      }}
+                      placeholder="Dein Name"
+                      className="min-h-[44px] w-24 shrink-0 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none sm:w-28 md:w-full"
+                    />
+                    <div className="flex flex-1 gap-1.5">
+                      <input
+                        type="text"
+                        value={chatInput}
+                        onChange={(e) => {
+                          const raw = e.target.value;
+                          if (/\d/.test(raw)) {
+                            setChatError('Zahlen sind im Chat nicht erlaubt.');
+                            setChatInput(raw.replace(/\d/g, '').slice(0, 120));
+                          } else {
+                            setChatError(null);
+                            setChatInput(raw.slice(0, 120));
+                          }
+                        }}
+                        onKeyDown={(e) => e.key === 'Enter' && void handleSendChat()}
+                        placeholder="Nachricht (ohne Zahlen)..."
+                        className="min-h-[44px] flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+                      />
+                      <button
+                        type="button"
+                        disabled={chatSending || chatCooldown > 0 || !chatInput.trim()}
+                        onClick={() => void handleSendChat()}
+                        className="flex min-h-[44px] min-w-[54px] items-center justify-center gap-1 rounded-xl bg-sky-500 px-3 text-xs font-black text-zinc-950 active:scale-[0.97] disabled:opacity-40"
+                        title="Nachricht senden (alle 10 Sek.)"
+                      >
+                        {chatCooldown > 0 ? (
+                          <span className="font-mono tabular-nums">{chatCooldown}s</span>
+                        ) : (
+                          <Send className="h-4 w-4" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+                </>
+              ) : (
+                <div className="flex flex-1 items-center justify-center gap-1.5 py-1 text-center text-xs font-semibold text-zinc-400">
+                  <MessageSquareOff className="h-4 w-4 shrink-0" />
+                  <span>
+                    Zuschauer-Modus · Am Zug:{' '}
+                    <strong className="text-emerald-400">
+                      {activePlayerObj?.player.name ?? '...'}
+                    </strong>
+                  </span>
                 </div>
               )}
             </div>
           </div>
-
-          <div className={`w-full shrink-0 ${effectiveSpectator ? 'md:w-[400px]' : 'md:w-[320px]'}`}>
-            <Dartboard
-              isOpen={boardOpen}
-              onToggleOpen={() => setBoardOpen((o) => !o)}
-              lastAnimatedDart={lastAnimatedDart}
-              currentVisitThrows={matchState.currentVisitThrows}
-              interactive={!inputDisabled}
-              onSegmentClick={(seg, mult) => {
-                unlockSpeech();
-                submitDart(seg, mult);
-              }}
-              maxWidthClass={
-                effectiveSpectator
-                  ? 'max-w-[320px] sm:max-w-[380px]'
-                  : 'max-w-[230px] sm:max-w-[290px] md:max-w-[320px]'
-              }
-            />
-          </div>
-        </div>
+        )}
       </div>
-
-      {/* Lower half: Thumb-Zone Keypad (Players) */}
-      {!effectiveSpectator && !matchState.isFinished && !isAborted && (
-        <div className="pb-safe shrink-0 border-t border-zinc-800/90 bg-zinc-950/95 px-2.5 pt-2">
-          <div className="mx-auto max-w-2xl">
-            {!match.is_single_device && !isMyTurn && (
-              <div className="mb-2 flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs">
-                <span className="font-semibold text-zinc-300">
-                  Am Zug: <strong className="text-emerald-400">{activePlayerObj?.player.name}</strong>
-                </span>
-                {isHostDevice && (
-                  <button
-                    type="button"
-                    onClick={() => setHostCanScoreAll(true)}
-                    className="rounded-lg bg-zinc-800 px-2 py-1 text-[11px] font-bold text-zinc-200"
-                  >
-                    Für ihn eingeben
-                  </button>
-                )}
-              </div>
-            )}
-
-            <Keypad
-              matchState={matchState}
-              disabled={inputDisabled}
-              onDart={async (seg, mult) => {
-                unlockSpeech();
-                return submitDart(seg, mult);
-              }}
-              onVisitScore={async (score) => {
-                unlockSpeech();
-                return submitVisitScore(score);
-              }}
-              onSkipVisit={async () => {
-                unlockSpeech();
-                return skipRemainingVisit();
-              }}
-              onUndo={undoLastThrow}
-            />
-          </div>
-        </div>
-      )}
-
-      {/* Spectator Footer + Live Voice Chat */}
-      {effectiveSpectator && !matchState.isFinished && !isAborted && (
-        <div className="pb-safe shrink-0 border-t border-zinc-800 bg-zinc-950 px-3 py-2">
-          <div className="mx-auto max-w-2xl space-y-2">
-            {isChatEnabled ? (
-              <>
-                {chatMessages.length > 0 && (
-                  <div className="no-scrollbar flex max-h-16 flex-col gap-1 overflow-y-auto rounded-xl bg-zinc-900/70 px-2.5 py-1.5 text-[11px]">
-                    {chatMessages.slice(-4).map((m) => (
-                      <div key={m.id} className="truncate text-zinc-300">
-                        <strong className="text-sky-300">{m.sender_name}:</strong> {m.text}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {chatError && (
-                  <div className="text-center text-[11px] font-semibold text-rose-400">
-                    {chatError}
-                  </div>
-                )}
-
-                <div className="flex gap-1.5">
-                  <input
-                    type="text"
-                    value={chatName}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\d/g, '').slice(0, 20);
-                      setChatName(val);
-                    }}
-                    placeholder="Name"
-                    className="min-h-[44px] w-24 shrink-0 rounded-xl border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-semibold text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none sm:w-28"
-                  />
-                  <input
-                    type="text"
-                    value={chatInput}
-                    onChange={(e) => {
-                      const raw = e.target.value;
-                      if (/\d/.test(raw)) {
-                        setChatError('Zahlen sind im Chat nicht erlaubt.');
-                        setChatInput(raw.replace(/\d/g, '').slice(0, 120));
-                      } else {
-                        setChatError(null);
-                        setChatInput(raw.slice(0, 120));
-                      }
-                    }}
-                    onKeyDown={(e) => e.key === 'Enter' && void handleSendChat()}
-                    placeholder="Nachricht (ohne Zahlen) – wird beim Host vorgelesen..."
-                    className="min-h-[44px] flex-1 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs text-white placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
-                  />
-                  <button
-                    type="button"
-                    disabled={chatSending || chatCooldown > 0 || !chatInput.trim()}
-                    onClick={() => void handleSendChat()}
-                    className="flex min-h-[44px] min-w-[54px] items-center justify-center gap-1 rounded-xl bg-sky-500 px-3 text-xs font-black text-zinc-950 active:scale-[0.97] disabled:opacity-40"
-                    title="Nachricht senden (alle 10 Sek.)"
-                  >
-                    {chatCooldown > 0 ? (
-                      <span className="font-mono tabular-nums">{chatCooldown}s</span>
-                    ) : (
-                      <Send className="h-4 w-4" />
-                    )}
-                  </button>
-                </div>
-              </>
-            ) : (
-              <div className="flex items-center justify-center gap-1.5 py-1 text-xs font-semibold text-zinc-400">
-                <MessageSquareOff className="h-3.5 w-3.5" />
-                <span>
-                  Zuschauer-Modus · Am Zug:{' '}
-                  <strong className="text-emerald-400">
-                    {activePlayerObj?.player.name ?? '...'}
-                  </strong>
-                </span>
-              </div>
-            )}
-          </div>
-        </div>
-      )}
 
       {/* Winner Overlay with Total Rounds Played */}
       {matchState.isFinished && (

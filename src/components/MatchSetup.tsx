@@ -166,20 +166,26 @@ export function MatchSetup({
   };
 
   return (
-    <div className="mx-auto max-w-2xl space-y-5 px-3 py-4 pb-24">
-      <div className="flex flex-col items-center text-center">
+    <div className="mx-auto max-w-5xl space-y-5 px-3 py-4 pb-20 sm:px-5 md:py-5">
+      <div className="flex flex-col items-center text-center md:flex-row md:justify-center md:gap-4 md:text-left">
         <img
           src="./logo.png"
           alt="BaDi Darts"
-          className="mb-3 h-20 w-20 rounded-2xl object-cover shadow-[0_0_28px_rgba(16,185,129,0.28)] ring-1 ring-emerald-500/40"
+          className="mb-3 h-20 w-20 rounded-2xl object-cover shadow-[0_0_28px_rgba(16,185,129,0.28)] ring-1 ring-emerald-500/40 md:mb-0 md:h-16 md:w-16"
         />
-        <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
-          Neues Match starten
-        </h1>
-        <p className="mt-1 text-sm text-zinc-400">
-          Wähle Modus, Regeln und Spieler – sofort loswerfen ohne Login.
-        </p>
+        <div>
+          <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
+            Neues Match starten
+          </h1>
+          <p className="mt-0.5 text-sm text-zinc-400">
+            Wähle Modus, Regeln und Spieler – optimiert für Handy, Tablet &amp; PC.
+          </p>
+        </div>
       </div>
+
+      <div className="grid grid-cols-1 gap-5 md:grid-cols-2 md:items-start lg:gap-6">
+        {/* Left Column: Mode, Rules & Device Mode */}
+        <div className="space-y-4">
 
       {/* Mode Selection */}
       <section className="space-y-2">
@@ -397,7 +403,11 @@ export function MatchSetup({
         </div>
       </section>
 
-      {/* Player Selection */}
+        </div>
+
+        {/* Right Column: Players, Live/Privacy Settings & Start CTA */}
+        <div className="space-y-4">
+          {/* Player Selection */}
       <section className="space-y-3 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5">
         <div className="flex items-center justify-between">
           <h2 className="flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-300">
@@ -574,25 +584,27 @@ export function MatchSetup({
         </div>
       )}
 
-      {/* Primary Start CTA */}
-      <button
-        type="button"
-        onClick={handleStart}
-        disabled={creating}
-        className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-lg font-black text-zinc-950 shadow-[0_8px_28px_rgba(16,185,129,0.35)] transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
-      >
-        {isSingleDevice ? (
-          <>
-            <Play className="h-5 w-5 fill-current" />
-            <span>{creating ? 'Starte...' : 'Spiel starten'}</span>
-          </>
-        ) : (
-          <>
-            <UserPlus className="h-5 w-5" />
-            <span>{creating ? 'Erstelle Lobby...' : 'Live-Lobby erstellen'}</span>
-          </>
-        )}
-      </button>
+          {/* Primary Start CTA */}
+          <button
+            type="button"
+            onClick={handleStart}
+            disabled={creating}
+            className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-lg font-black text-zinc-950 shadow-[0_8px_28px_rgba(16,185,129,0.35)] transition hover:bg-emerald-400 active:scale-[0.98] disabled:opacity-50"
+          >
+            {isSingleDevice ? (
+              <>
+                <Play className="h-5 w-5 fill-current" />
+                <span>{creating ? 'Starte...' : 'Spiel starten'}</span>
+              </>
+            ) : (
+              <>
+                <UserPlus className="h-5 w-5" />
+                <span>{creating ? 'Erstelle Lobby...' : 'Live-Lobby erstellen'}</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
     </div>
   );
 }

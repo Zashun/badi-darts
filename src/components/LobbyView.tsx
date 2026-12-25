@@ -108,7 +108,7 @@ export function JoinLobbyView({
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-4 px-3 py-5">
+    <div className="mx-auto max-w-xl space-y-4 px-3 py-5 sm:px-5">
       <div className="text-center">
         <h1 className="text-2xl font-black text-white">Live-Lobby beitreten</h1>
         <p className="mt-1 text-sm text-zinc-400">
@@ -334,7 +334,7 @@ export function WaitingLobbyView({
   };
 
   return (
-    <div className="mx-auto max-w-md space-y-4 px-3 py-4 pb-12">
+    <div className="mx-auto max-w-4xl space-y-4 px-3 py-4 pb-12 sm:px-5">
       <button
         type="button"
         onClick={onLeave}
@@ -344,94 +344,98 @@ export function WaitingLobbyView({
         Zurück
       </button>
 
-      <div className="rounded-3xl border border-zinc-800 bg-zinc-900 p-5 text-center">
-        <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
-          {formatMatchModeLabel(match)}
-        </span>
-        <h1 className="mt-1 text-xl font-black text-white">Live-Lobby Warteraum</h1>
-
-        <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-950 py-3">
-          <span className="block text-[10px] font-bold uppercase tracking-widest text-zinc-500">
-            Join-Code
+      <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start">
+        <div className="rounded-3xl border border-zinc-800 bg-zinc-900 p-5 text-center">
+          <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
+            {formatMatchModeLabel(match)}
           </span>
-          <span className="mt-0.5 block font-mono text-4xl font-black tracking-[0.25em] text-emerald-400">
-            {match.join_code}
-          </span>
-        </div>
+          <h1 className="mt-1 text-xl font-black text-white">Live-Lobby Warteraum</h1>
 
-        <div className="mt-4 flex justify-center">
-          <div className="rounded-2xl bg-white p-3">
-            <QRCodeSVG value={shareUrl} size={160} level="M" />
+          <div className="mt-4 rounded-2xl border border-zinc-800 bg-zinc-950 py-3">
+            <span className="block text-[10px] font-bold uppercase tracking-widest text-zinc-500">
+              Join-Code
+            </span>
+            <span className="mt-0.5 block font-mono text-4xl font-black tracking-[0.25em] text-emerald-400">
+              {match.join_code}
+            </span>
           </div>
-        </div>
 
-        <button
-          type="button"
-          onClick={handleCopy}
-          className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 text-sm font-bold text-zinc-100 active:scale-[0.98]"
-        >
-          {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
-          {copied ? 'Link kopiert!' : 'Einladungslink kopieren'}
-        </button>
-      </div>
-
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
-        <h2 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
-          <Users className="h-4 w-4 text-emerald-400" />
-          Verbundene Spieler ({matchPlayers.length})
-        </h2>
-        <div className="space-y-2">
-          {matchPlayers.map((mp, idx) => (
-            <div
-              key={mp.id}
-              className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5"
-            >
-              <div className="flex items-center gap-2.5">
-                <span
-                  className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-black text-zinc-950"
-                  style={{ backgroundColor: mp.player?.avatar_color ?? '#10b981' }}
-                >
-                  {idx + 1}
-                </span>
-                <span className="font-bold text-zinc-100">{mp.player?.name ?? 'Spieler'}</span>
-              </div>
-              {mp.is_host && (
-                <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
-                  Host
-                </span>
-              )}
+          <div className="mt-4 flex justify-center">
+            <div className="rounded-2xl bg-white p-3">
+              <QRCodeSVG value={shareUrl} size={172} level="M" />
             </div>
-          ))}
+          </div>
+
+          <button
+            type="button"
+            onClick={handleCopy}
+            className="mt-4 flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-zinc-700 bg-zinc-800 text-sm font-bold text-zinc-100 active:scale-[0.98]"
+          >
+            {copied ? <Check className="h-4 w-4 text-emerald-400" /> : <Copy className="h-4 w-4" />}
+            {copied ? 'Link kopiert!' : 'Einladungslink kopieren'}
+          </button>
+        </div>
+
+        <div className="space-y-4">
+          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
+            <h2 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
+              <Users className="h-4 w-4 text-emerald-400" />
+              Verbundene Spieler ({matchPlayers.length})
+            </h2>
+            <div className="space-y-2">
+              {matchPlayers.map((mp, idx) => (
+                <div
+                  key={mp.id}
+                  className="flex items-center justify-between rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5"
+                >
+                  <div className="flex items-center gap-2.5">
+                    <span
+                      className="flex h-7 w-7 items-center justify-center rounded-full text-xs font-black text-zinc-950"
+                      style={{ backgroundColor: mp.player?.avatar_color ?? '#10b981' }}
+                    >
+                      {idx + 1}
+                    </span>
+                    <span className="font-bold text-zinc-100">{mp.player?.name ?? 'Spieler'}</span>
+                  </div>
+                  {mp.is_host && (
+                    <span className="rounded-md bg-emerald-500/20 px-2 py-0.5 text-[10px] font-bold uppercase text-emerald-300">
+                      Host
+                    </span>
+                  )}
+                </div>
+              ))}
+            </div>
+          </div>
+
+          {isHost ? (
+            <div className="space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  unlockSpeech();
+                  onStartMatch();
+                }}
+                className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-lg font-black text-zinc-950 shadow-[0_8px_24px_rgba(16,185,129,0.3)] active:scale-[0.98]"
+              >
+                <Play className="h-5 w-5 fill-current" />
+                Match starten
+              </button>
+              <button
+                type="button"
+                onClick={onAbortLobby}
+                className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+              >
+                <FlagOff className="h-4 w-4" />
+                Lobby schließen / abbrechen
+              </button>
+            </div>
+          ) : (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-zinc-400">
+              Warte darauf, dass der Host das Match startet...
+            </div>
+          )}
         </div>
       </div>
-
-      {isHost ? (
-        <div className="space-y-2">
-          <button
-            type="button"
-            onClick={() => {
-              unlockSpeech();
-              onStartMatch();
-            }}
-            className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-lg font-black text-zinc-950 shadow-[0_8px_24px_rgba(16,185,129,0.3)] active:scale-[0.98]"
-          >
-            <Play className="h-5 w-5 fill-current" />
-            Match starten
-          </button>
-          <button
-            type="button"
-            onClick={onAbortLobby}
-            className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
-          >
-            <FlagOff className="h-4 w-4" />
-            Lobby schließen / abbrechen
-          </button>
-        </div>
-      ) : (
-        <div className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-zinc-400">
-          Warte darauf, dass der Host das Match startet...
-        </div>
-      )}
     </div>
   );
 }

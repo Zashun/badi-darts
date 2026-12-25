@@ -316,7 +316,7 @@ export function Keypad({
                 type="button"
                 disabled={disabled}
                 onClick={() => handleDartPress(num)}
-                className="flex min-h-[48px] items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-base font-black text-zinc-50 tabular-nums transition hover:bg-zinc-800 active:scale-[0.95] disabled:opacity-40 sm:min-h-[52px] sm:text-lg"
+                className="flex min-h-[48px] items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-base font-black text-zinc-50 tabular-nums transition hover:bg-zinc-800 active:scale-[0.95] disabled:opacity-40 sm:min-h-[52px] sm:text-lg md:min-h-[56px]"
               >
                 {multiplier === 2 ? `D${num}` : multiplier === 3 ? `T${num}` : num}
               </button>

@@ -44,7 +44,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/components/Keypad.tsx` – Thumb-Zone (min. 48px): Einzel-Dart, Summen-Pad (X01), Cricket, ATC, Skip-Runde, Undo
 - `src/components/MatchSetup.tsx` – Hero-Logo, Modus, Regeln, Live/Historie/Chat-Toggles, Pass & Play vs. Live-Lobby
 - `src/components/LobbyView.tsx` – Join-by-Code, Re-Join für laufende Matches, Lobby-Abbruch, QR-Code, Warteraum
-- `src/components/ActiveMatchView.tsx` – Split-Layout, großer Rundenzähler, Zuschauer-Counter, ausklappbare Live-Historie, Host-Privacy/Chat-Controls, Zuschauer-Voice-Chat (ohne Zahlen, 10s Cooldown)
+- `src/components/ActiveMatchView.tsx` – Responsive Split-Layout (Handy vertikal, Tablet-Querformat/PC 2-Spalten), Rundenzähler, Zuschauer-Counter, Live-Historie, Host-Privacy/Chat-Controls, Voice-Chat
 - `src/components/HistoryView.tsx` – Tabs Alle/Live/Beendet/Privat (`Private Matches`), Runden, Höchstpunktzahl, CO
 - `src/components/MatchDetailView.tsx` – Re-Join, Match beenden/fortsetzen, Privat/Öffentlich-Toggle, Stats & Wurf-Protokoll
 

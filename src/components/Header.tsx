@@ -24,7 +24,7 @@ export function Header({
 
   return (
     <header className="pt-safe sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur-md">
-      <div className="mx-auto flex max-w-5xl items-center justify-between gap-2 px-3 py-2">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:px-4">
         <button
           type="button"
           onClick={() => onTabChange('play')}

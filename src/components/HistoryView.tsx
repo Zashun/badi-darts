@@ -73,7 +73,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
     });
 
   return (
-    <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 pb-20">
+    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 pb-20 sm:px-5">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-black text-white sm:text-2xl">
@@ -132,7 +132,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
             : 'Keine Spiele in dieser Ansicht gefunden.'}
         </div>
       ) : (
-        <div className="space-y-2.5">
+        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:gap-3">
           {filtered.map((bundle) => {
             const state = computeMatchState(bundle.match, bundle.matchPlayers, bundle.throws);
             const isLive = bundle.match.status === 'playing' || bundle.match.status === 'lobby';
