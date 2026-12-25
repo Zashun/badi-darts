@@ -541,6 +541,13 @@ export function computeMatchState(
 
   const winnerName = winnerId ? playerMap.get(winnerId)?.player?.name ?? null : null;
 
+  // Count distinct (leg, round) pairs with at least one active throw
+  const distinctRounds = new Set<string>();
+  for (const t of activeThrows) {
+    distinctRounds.add(`${t.leg_number}-${t.round_number}`);
+  }
+  const totalRoundsPlayed = distinctRounds.size;
+
   return {
     match,
     players,
@@ -558,6 +565,7 @@ export function computeMatchState(
     winnerName,
     cricketClosedByAll,
     visits,
+    totalRoundsPlayed,
   };
 }
 

@@ -95,16 +95,19 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                     {x.remaining}
                   </span>
                   <div className="text-right leading-tight">
-                    <span className="block text-[10px] font-medium text-zinc-400 tabular-nums">
+                    <span className="inline-block rounded-md bg-zinc-950/90 px-1.5 py-0.5 font-mono text-xs font-extrabold text-emerald-300 ring-1 ring-zinc-800 tabular-nums">
                       Ø {p.stats.average3Dart.toFixed(1)}
                     </span>
+                    <span className="mt-0.5 block font-mono text-[10px] text-zinc-400 tabular-nums">
+                      {p.stats.dartsThrown} Darts
+                    </span>
                     {!x.hasOpened && (
-                      <span className="inline-block rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-300">
+                      <span className="mt-0.5 inline-block rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-300">
                         DI offen
                       </span>
                     )}
                     {x.lastVisitWasBust && (
-                      <span className="inline-block rounded bg-rose-500/20 px-1 text-[9px] font-bold text-rose-300">
+                      <span className="mt-0.5 inline-block rounded bg-rose-500/20 px-1 text-[9px] font-bold text-rose-300">
                         BUST
                       </span>
                     )}

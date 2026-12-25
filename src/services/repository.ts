@@ -1,6 +1,7 @@
 import {
   arrayUnion,
   collection,
+  deleteDoc,
   doc,
   getDoc,
   getDocs,
@@ -9,6 +10,8 @@ import {
   orderBy,
   query,
   serverTimestamp,
+  setDoc,
+  Timestamp,
   updateDoc,
   where,
   writeBatch,
@@ -16,6 +19,7 @@ import {
 import { getCurrentDeviceUid } from './access';
 import { auth, db, isFirebaseConfigured } from './firebase';
 import type {
+  ChatMessageRecord,
   GameMode,
   MatchBundle,
   MatchPlayerRecord,
@@ -139,6 +143,9 @@ export interface CreateMatchInput {
   isSingleDevice: boolean;
   settings: MatchSettings;
   players: Player[]; // First player is host
+  isLivePublic?: boolean;
+  isHistoryPublic?: boolean;
+  chatEnabled?: boolean;
 }
 
 export async function createMatch(input: CreateMatchInput): Promise<MatchBundle> {
@@ -164,6 +171,9 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
     created_at: now,
     host_device_uid: deviceUid,
     participant_device_uids: [deviceUid],
+    is_live_public: input.isLivePublic ?? true,
+    is_history_public: input.isHistoryPublic ?? true,
+    chat_enabled: input.chatEnabled ?? true,
   };
 
   const matchPlayers: MatchPlayerRecord[] = input.players.map((p, idx) => ({
@@ -349,7 +359,17 @@ export async function joinMatchAsPlayer(
 
 export async function updateMatchStatus(
   matchId: string,
-  updates: Partial<Pick<MatchRecord, 'status' | 'current_turn_player_id' | 'winner_id'>>
+  updates: Partial<
+    Pick<
+      MatchRecord,
+      | 'status'
+      | 'current_turn_player_id'
+      | 'winner_id'
+      | 'is_live_public'
+      | 'is_history_public'
+      | 'chat_enabled'
+    >
+  >
 ): Promise<void> {
   if (!db) {
     const localDb = readLocalDb();
@@ -526,4 +546,166 @@ export function subscribeToMatch(
     unsubPlayers();
     unsubThrows();
   };
+}
+
+// -----------------------------------------------------------------------------
+// Spectator Presence (Heartbeat)
+// -----------------------------------------------------------------------------
+
+export async function upsertSpectatorPresence(matchId: string): Promise<void> {
+  if (!db || !isFirebaseConfigured) return;
+  const uid = auth?.currentUser?.uid;
+  if (!uid) return;
+  try {
+    await setDoc(doc(db, 'matches', matchId, 'spectators', uid), {
+      uid,
+      last_seen_at: serverTimestamp(),
+    });
+  } catch {
+    // Ignore presence write errors (e.g. if live mode was just turned off)
+  }
+}
+
+export async function removeSpectatorPresence(matchId: string): Promise<void> {
+  if (!db || !isFirebaseConfigured) return;
+  const uid = auth?.currentUser?.uid;
+  if (!uid) return;
+  try {
+    await deleteDoc(doc(db, 'matches', matchId, 'spectators', uid));
+  } catch {
+    // Ignore cleanup errors
+  }
+}
+
+export function subscribeToSpectators(
+  matchId: string,
+  onCountChange: (count: number) => void
+): () => void {
+  if (!db || !isFirebaseConfigured) {
+    onCountChange(0);
+    return () => {};
+  }
+
+  let latestTimestamps: number[] = [];
+
+  const recomputeActive = () => {
+    const cutoff = Date.now() - 65_000;
+    const active = latestTimestamps.filter((ms) => ms >= cutoff).length;
+    onCountChange(active);
+  };
+
+  const unsub = onSnapshot(
+    collection(db, 'matches', matchId, 'spectators'),
+    (snap) => {
+      latestTimestamps = snap.docs.map((d) => {
+        const raw = d.data().last_seen_at as Timestamp | undefined;
+        return raw && typeof raw.toMillis === 'function' ? raw.toMillis() : Date.now();
+      });
+      recomputeActive();
+    },
+    () => {
+      onCountChange(0);
+    }
+  );
+
+  const timer = window.setInterval(recomputeActive, 15_000);
+  return () => {
+    unsub();
+    window.clearInterval(timer);
+  };
+}
+
+// -----------------------------------------------------------------------------
+// Spectator Chat (no digits allowed, 10s rate limit enforced server-side)
+// -----------------------------------------------------------------------------
+
+export async function sendSpectatorChatMessage(
+  matchId: string,
+  senderName: string,
+  text: string
+): Promise<{ error?: string }> {
+  const cleanText = text.trim();
+  const cleanName = senderName.trim().slice(0, 24) || 'Zuschauer';
+
+  if (!cleanText) return { error: 'Bitte eine Nachricht eingeben.' };
+  if (cleanText.length > 120) return { error: 'Maximal 120 Zeichen erlaubt.' };
+  if (/\d/.test(cleanText) || /\d/.test(cleanName)) {
+    return { error: 'Zahlen sind im Zuschauer-Chat nicht erlaubt.' };
+  }
+
+  if (!db || !isFirebaseConfigured) {
+    return { error: 'Chat ist nur im Online-Modus verfügbar.' };
+  }
+  const uid = auth?.currentUser?.uid;
+  if (!uid) return { error: 'Nicht angemeldet.' };
+
+  const id = crypto.randomUUID();
+  const createdAt = new Date().toISOString();
+
+  try {
+    const batch = writeBatch(db);
+    batch.set(doc(db, 'matches', matchId, 'chat_messages', id), {
+      id,
+      match_id: matchId,
+      sender_uid: uid,
+      sender_name: cleanName,
+      text: cleanText,
+      created_at: createdAt,
+    });
+    batch.update(doc(db, 'members', uid), {
+      last_chat_at: serverTimestamp(),
+    });
+    await batch.commit();
+    return {};
+  } catch (err) {
+    const code =
+      err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
+    if (code.includes('permission-denied')) {
+      return {
+        error: 'Nachricht blockiert (10 Sek. Cooldown, Chat deaktiviert oder Zahlen enthalten).',
+      };
+    }
+    return { error: err instanceof Error ? err.message : 'Senden fehlgeschlagen.' };
+  }
+}
+
+export function subscribeToChatMessages(
+  matchId: string,
+  callbacks: {
+    onMessages: (messages: ChatMessageRecord[]) => void;
+    onNewMessage: (message: ChatMessageRecord) => void;
+  }
+): () => void {
+  if (!db || !isFirebaseConfigured) {
+    callbacks.onMessages([]);
+    return () => {};
+  }
+
+  let initialLoaded = false;
+
+  const q = query(
+    collection(db, 'matches', matchId, 'chat_messages'),
+    orderBy('created_at', 'asc'),
+    fsLimit(50)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const all = snap.docs.map((d) => d.data() as ChatMessageRecord);
+      callbacks.onMessages(all);
+
+      if (initialLoaded) {
+        for (const change of snap.docChanges()) {
+          if (change.type === 'added') {
+            callbacks.onNewMessage(change.doc.data() as ChatMessageRecord);
+          }
+        }
+      }
+      initialLoaded = true;
+    },
+    () => {
+      // Ignore listener errors cleanly
+    }
+  );
 }

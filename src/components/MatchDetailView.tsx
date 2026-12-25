@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowLeft, Eye, FlagOff, Play, Trophy } from 'lucide-react';
+import { ArrowLeft, Eye, FlagOff, Globe, Lock, Play, Trophy } from 'lucide-react';
 import { formatDartLabel } from '../game/constants';
 import { computeMatchState, formatMatchModeLabel } from '../game/engine';
 import { getCurrentDeviceUid } from '../services/access';
@@ -93,6 +93,22 @@ export function MatchDetailView({
     }
   };
 
+  const handleToggleHistoryVisibility = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const nextPublic = bundle.match.is_history_public === false;
+      await updateMatchStatus(bundle.match.id, { is_history_public: nextPublic });
+      onMatchUpdated({ ...bundle.match, is_history_public: nextPublic });
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Sichtbarkeit konnte nicht geändert werden.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 pb-20">
       <div className="flex items-center justify-between gap-2">
@@ -105,7 +121,7 @@ export function MatchDetailView({
           Zur Historie
         </button>
 
-        {isOngoing && (
+        {isOngoing && (bundle.match.is_live_public !== false || canParticipate) && (
           <button
             type="button"
             onClick={() => onOpenLive(bundle.match.id, true)}
@@ -229,10 +245,38 @@ export function MatchDetailView({
                   ? 'Match abgebrochen'
                   : 'Laufendes Match'}
             </h1>
+            <p className="mt-0.5 font-mono text-xs font-bold text-zinc-400 tabular-nums">
+              {state.totalRoundsPlayed}{' '}
+              {state.totalRoundsPlayed === 1 ? 'Runde' : 'Runden'} · {state.activeThrows.length}{' '}
+              Darts
+            </p>
           </div>
-          <span className="rounded-lg bg-zinc-950 px-2.5 py-1 font-mono text-xs font-bold text-zinc-400 ring-1 ring-zinc-800">
-            Code: {bundle.match.join_code}
-          </span>
+          <div className="flex items-center gap-2">
+            {isHostDevice && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={handleToggleHistoryVisibility}
+                className="flex min-h-[34px] items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 text-[11px] font-bold text-zinc-300 hover:border-zinc-700"
+                title="Historie zwischen öffentlich und privat umschalten"
+              >
+                {bundle.match.is_history_public === false ? (
+                  <>
+                    <Lock className="h-3 w-3 text-amber-400" />
+                    Privat
+                  </>
+                ) : (
+                  <>
+                    <Globe className="h-3 w-3 text-emerald-400" />
+                    Öffentlich
+                  </>
+                )}
+              </button>
+            )}
+            <span className="rounded-lg bg-zinc-950 px-2.5 py-1 font-mono text-xs font-bold text-zinc-400 ring-1 ring-zinc-800">
+              Code: {bundle.match.join_code}
+            </span>
+          </div>
         </div>
 
         {/* Player Stats Grid */}
@@ -266,11 +310,11 @@ export function MatchDetailView({
                         <span className="font-bold text-zinc-100">{p.stats.average3Dart.toFixed(1)}</span>
                       </div>
                       <div>
-                        <span className="block text-[10px] text-zinc-500">Max Aufn.</span>
+                        <span className="block text-[10px] text-zinc-500">Höchstpunktzahl</span>
                         <span className="font-bold text-zinc-100">{p.stats.highestVisit}</span>
                       </div>
                       <div>
-                        <span className="block text-[10px] text-zinc-500">High CO</span>
+                        <span className="block text-[10px] text-zinc-500">CO</span>
                         <span className="font-bold text-emerald-400">{p.stats.highestCheckout || '—'}</span>
                       </div>
                     </>

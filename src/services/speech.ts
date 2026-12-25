@@ -136,3 +136,15 @@ export function announceVisitSum(sum: number, event?: ThrowEvent): void {
   }
   speakText(`${sum}.${suffix}`, Boolean(suffix));
 }
+
+export function announceSkippedVisit(): void {
+  speakText('Keine Punkte.', false);
+}
+
+export function announceChatMessage(senderName: string, text: string): void {
+  const cleanText = text.replace(/\d/g, '').trim();
+  if (!cleanText) return;
+  const cleanName = senderName.replace(/\d/g, '').trim();
+  const phrase = cleanName ? `${cleanName} sagt: ${cleanText}` : cleanText;
+  speakText(phrase, false);
+}

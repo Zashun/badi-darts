@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
-import { ChevronRight, RefreshCw, Trophy } from 'lucide-react';
+import { ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
 import { computeMatchState, formatMatchModeLabel } from '../game/engine';
+import { getCurrentDeviceUid } from '../services/access';
 import { listMatchHistory } from '../services/repository';
 import type { MatchBundle } from '../types/darts';
 
@@ -8,11 +9,15 @@ interface HistoryViewProps {
   onSelectMatch: (bundle: MatchBundle) => void;
 }
 
+type HistoryFilter = 'all' | 'live' | 'finished' | 'private';
+
 export function HistoryView({ onSelectMatch }: HistoryViewProps) {
   const [items, setItems] = useState<MatchBundle[]>([]);
-  const [filter, setFilter] = useState<'all' | 'live' | 'finished'>('all');
+  const [filter, setFilter] = useState<HistoryFilter>('all');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+
+  const deviceUid = getCurrentDeviceUid();
 
   const load = async () => {
     setLoading(true);
@@ -31,8 +36,29 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
     load();
   }, []);
 
+  const isMyDeviceMatch = (b: MatchBundle) =>
+    Boolean(
+      (b.match.host_device_uid && b.match.host_device_uid === deviceUid) ||
+        b.match.participant_device_uids?.includes(deviceUid) ||
+        b.matchPlayers.some((mp) => mp.device_uid && mp.device_uid === deviceUid)
+    );
+
   const filtered = items.filter((b) => {
-    if (filter === 'live') return b.match.status === 'playing' || b.match.status === 'lobby';
+    const mine = isMyDeviceMatch(b);
+    const isPrivate = b.match.is_history_public === false;
+    const isOngoing = b.match.status === 'playing' || b.match.status === 'lobby';
+    const liveHiddenForOthers = isOngoing && b.match.is_live_public === false && !mine;
+
+    if (filter === 'private') {
+      return mine && (isPrivate || b.match.is_live_public === false);
+    }
+
+    // Public views hide other users' private matches and non-public live matches
+    if (isPrivate && !mine) return false;
+    if (isPrivate) return false; // Own private matches live cleanly in the "Private Matches" tab
+    if (liveHiddenForOthers) return false;
+
+    if (filter === 'live') return isOngoing;
     if (filter === 'finished') return b.match.status === 'finished';
     return true;
   });
@@ -50,8 +76,14 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
     <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 pb-20">
       <div className="flex items-center justify-between gap-2">
         <div>
-          <h1 className="text-xl font-black text-white sm:text-2xl">Öffentliche Historie</h1>
-          <p className="text-xs text-zinc-400">Alle laufenden und beendeten BaDi Darts Spiele.</p>
+          <h1 className="text-xl font-black text-white sm:text-2xl">
+            {filter === 'private' ? 'Private Matches' : 'Historie'}
+          </h1>
+          <p className="text-xs text-zinc-400">
+            {filter === 'private'
+              ? 'Nur auf diesem Gerät sichtbare private Spiele.'
+              : 'Öffentliche laufende und beendete BaDi Darts Spiele.'}
+          </p>
         </div>
         <button
           type="button"
@@ -63,22 +95,24 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
         </button>
       </div>
 
-      {/* Filter pills */}
-      <div className="grid grid-cols-3 gap-1.5 rounded-xl bg-zinc-900 p-1 ring-1 ring-zinc-800">
+      {/* Filter pills including dedicated Private Matches tab */}
+      <div className="grid grid-cols-4 gap-1 rounded-xl bg-zinc-900 p-1 ring-1 ring-zinc-800">
         {([
           { id: 'all', label: 'Alle' },
-          { id: 'live', label: 'Live / Offen' },
+          { id: 'live', label: 'Live' },
           { id: 'finished', label: 'Beendet' },
+          { id: 'private', label: 'Privat' },
         ] as const).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`min-h-[38px] rounded-lg text-xs font-bold transition ${
+            className={`flex min-h-[38px] items-center justify-center gap-1 rounded-lg text-xs font-bold transition ${
               filter === tab.id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
             }`}
           >
-            {tab.label}
+            {tab.id === 'private' && <Lock className="h-3 w-3" />}
+            <span>{tab.label}</span>
           </button>
         ))}
       </div>
@@ -93,7 +127,9 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
         <div className="py-12 text-center text-sm text-zinc-500">Lade Spiele...</div>
       ) : filtered.length === 0 ? (
         <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 py-12 text-center text-sm text-zinc-500">
-          Keine Spiele in dieser Ansicht gefunden.
+          {filter === 'private'
+            ? 'Noch keine privaten Matches auf diesem Gerät.'
+            : 'Keine Spiele in dieser Ansicht gefunden.'}
         </div>
       ) : (
         <div className="space-y-2.5">
@@ -126,14 +162,22 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
                       }`}
                     >
                       {bundle.match.status === 'lobby'
-                        ? 'Lobby · Öffnen'
+                        ? 'Lobby'
                         : bundle.match.status === 'playing'
-                          ? 'Live · Einsteigen'
+                          ? 'Live'
                           : state.winnerId
                             ? 'Beendet'
                             : 'Abgebrochen'}
                     </span>
-                    <span className="text-[11px] text-zinc-500">{formatDate(bundle.match.created_at)}</span>
+                    {bundle.match.is_history_public === false && (
+                      <span className="inline-flex items-center gap-0.5 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
+                        <Lock className="h-2.5 w-2.5" />
+                        Privat
+                      </span>
+                    )}
+                    <span className="text-[11px] text-zinc-500">
+                      {formatDate(bundle.match.created_at)}
+                    </span>
                   </div>
 
                   <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
@@ -150,7 +194,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
                           <span>{p.player.name}</span>
                           {bundle.match.mode === 'x01' && (
                             <span className="font-mono text-xs font-normal text-zinc-400">
-                              ({p.stats.average3Dart.toFixed(1)})
+                              (Ø {p.stats.average3Dart.toFixed(1)})
                             </span>
                           )}
                         </span>
@@ -158,15 +202,21 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
                     })}
                   </div>
 
-                  {bundle.match.mode === 'x01' && (
-                    <div className="flex flex-wrap gap-3 font-mono text-[11px] text-zinc-400 tabular-nums">
-                      <span>Max Ø {topAvg.toFixed(1)}</span>
-                      <span>Höchste Aufn. {highVisit}</span>
-                      {highCheckout > 0 && (
-                        <span className="text-emerald-400">High CO {highCheckout}</span>
-                      )}
-                    </div>
-                  )}
+                  <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-zinc-400 tabular-nums">
+                    <span className="text-zinc-300">
+                      {state.totalRoundsPlayed}{' '}
+                      {state.totalRoundsPlayed === 1 ? 'Runde' : 'Runden'}
+                    </span>
+                    {bundle.match.mode === 'x01' && (
+                      <>
+                        <span>Max Ø {topAvg.toFixed(1)}</span>
+                        <span>Höchstpunktzahl {highVisit}</span>
+                        {highCheckout > 0 && (
+                          <span className="text-emerald-400">CO {highCheckout}</span>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
 
                 <ChevronRight className="h-5 w-5 shrink-0 text-zinc-600" />

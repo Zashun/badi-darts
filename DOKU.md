@@ -41,18 +41,20 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/components/Header.tsx` – `BaDi Darts` Logo & Header, Nav-Tabs, Live/Lokal-Status, Mute-Toggle
 - `src/components/Dartboard.tsx` – Exakte SVG-Scheibe (einklappbar), Framer-Motion-Pfeilflug, Klick-Eingabe
 - `src/components/Scoreboard.tsx` – X01-Karten + prominenter Checkout-Banner (Alternativen), Cricket-Matrix, ATC-Fortschritt
-- `src/components/Keypad.tsx` – Thumb-Zone (min. 48px): Einzel-Dart, Summen-Pad (X01), Cricket, ATC, Undo
-- `src/components/MatchSetup.tsx` – Hero-Logo, Modus, Regeln, Pass & Play vs. Live-Lobby, Profile/Quick-Add
+- `src/components/Keypad.tsx` – Thumb-Zone (min. 48px): Einzel-Dart, Summen-Pad (X01), Cricket, ATC, Skip-Runde, Undo
+- `src/components/MatchSetup.tsx` – Hero-Logo, Modus, Regeln, Live/Historie/Chat-Toggles, Pass & Play vs. Live-Lobby
 - `src/components/LobbyView.tsx` – Join-by-Code, Re-Join für laufende Matches, Lobby-Abbruch, QR-Code, Warteraum
-- `src/components/ActiveMatchView.tsx` – Split-Layout, Match-Beenden/Abbrechen-Dialog, Aborted-Overlay, Share-Modal, Winner-Overlay
-- `src/components/HistoryView.tsx` – Öffentliche Liste (Status: Lobby/Live/Beendet/Abgebrochen)
-- `src/components/MatchDetailView.tsx` – Re-Join als Teilnehmer, Match beenden/fortsetzen, Stats & Wurf-Protokoll
+- `src/components/ActiveMatchView.tsx` – Split-Layout, großer Rundenzähler, Zuschauer-Counter, ausklappbare Live-Historie, Host-Privacy/Chat-Controls, Zuschauer-Voice-Chat (ohne Zahlen, 10s Cooldown)
+- `src/components/HistoryView.tsx` – Tabs Alle/Live/Beendet/Privat (`Private Matches`), Runden, Höchstpunktzahl, CO
+- `src/components/MatchDetailView.tsx` – Re-Join, Match beenden/fortsetzen, Privat/Öffentlich-Toggle, Stats & Wurf-Protokoll
 
 ## Firestore Collections & Anti-Bot-Schutz
 - `_config/access` (Server-only): `pin_hash` (64-Hex SHA-256), `created_at` – Lesen/Update/Delete für Clients verboten; Einmal-`create` nur falls nicht existent.
 - `members/{uid}`: `uid`, `pin_hash`, `created_at`, `last_player_at`, `last_match_at` – Create nur mit passendem `pin_hash`; Updates nur für Rate-Limit-Timestamps.
 - `players/{playerId}`: `id`, `name`, `avatar_color`, `created_at`, `owner_device_uid` – pro Gerät isoliert (`where owner_device_uid == uid`), 2s Cooldown.
-- `matches/{matchId}`: `id`, `join_code`, `mode`, `is_single_device`, `settings`, `status`, `current_turn_player_id`, `winner_id`, `created_at`, `host_device_uid`, `participant_device_uids[]` – Schreibrechte nur für Host/Teilnehmer-Geräte (Altbestand read-only), 5s Cooldown.
+- `matches/{matchId}`: `id`, `join_code`, `mode`, `is_single_device`, `settings`, `status`, `current_turn_player_id`, `winner_id`, `created_at`, `host_device_uid`, `participant_device_uids[]`, `is_live_public`, `is_history_public`, `chat_enabled` – Host steuert Privacy/Chat.
+- `matches/{matchId}/spectators/{uid}`: `uid`, `last_seen_at` – Heartbeat (25s) für Live-Zuschauer-Counter.
+- `matches/{matchId}/chat_messages/{msgId}`: `id`, `match_id`, `sender_uid`, `sender_name`, `text` (ohne Zahlen, 1..120), `created_at` – 10s Cooldown (`members.last_chat_at`), wird beim Host vorgelesen.
 - `matches/{matchId}/match_players/{mpId}`: `id`, `match_id`, `player_id`, `turn_order (0..7)`, `is_host`, `device_uid`, `player`.
 - `matches/{matchId}/throws/{throwId}`: `id`, `match_id`, `leg_number (1..15)`, `round_number (1..300)`, `player_id`, `dart_index (1..3)`, `segment (0..20|25)`, `multiplier (1..3)`, `score_value (0..60)`, `is_bust`, `is_undone`, `created_at` – nur Host/Teilnehmer-Gerät bei `status == 'playing'`.
 - Realtime: 3 `onSnapshot`-Listener je Match (`matches/{id}`, `match_players`, `throws`); Initial-Load löst keine Animation/Sprache aus.

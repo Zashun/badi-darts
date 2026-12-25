@@ -2,7 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeMatchState, evaluateNextThrow } from '../game/engine';
 import { decomposeVisitScore } from '../game/checkouts';
 import { triggerHaptic } from '../services/haptics';
-import { announceThrow, announceVisitSum } from '../services/speech';
+import { announceSkippedVisit, announceThrow, announceVisitSum } from '../services/speech';
 import {
   getMatchBundle,
   insertThrows,
@@ -37,10 +37,16 @@ export interface UseMatchSyncResult {
   lastAnimatedDart: AnimatedDartSignal | null;
   submitDart: (segment: number, multiplier: Multiplier) => Promise<{ error?: string }>;
   submitVisitScore: (score: number) => Promise<{ error?: string }>;
+  skipRemainingVisit: () => Promise<{ error?: string }>;
   undoLastThrow: () => Promise<{ error?: string }>;
   startLobbyMatch: () => Promise<void>;
   abortMatch: () => Promise<void>;
   resumeMatch: () => Promise<void>;
+  updateMatchPrivacy: (updates: {
+    is_live_public?: boolean;
+    is_history_public?: boolean;
+    chat_enabled?: boolean;
+  }) => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -349,6 +355,65 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
     [matchId, loadBundle]
   );
 
+  const skipRemainingVisit = useCallback(async (): Promise<{ error?: string }> => {
+    const currentState = stateRef.current;
+    if (!currentState || !matchId) return { error: 'Kein aktives Match.' };
+    if (currentState.isFinished) return { error: 'Match ist bereits beendet.' };
+
+    const remainingDarts = 4 - currentState.currentDartIndex;
+    const payloads: ThrowRecord[] = [];
+    let rollingState = currentState;
+    const baseTime = Date.now();
+
+    for (let i = 0; i < remainingDarts; i++) {
+      const evaluated = evaluateNextThrow(
+        rollingState,
+        0,
+        1,
+        crypto.randomUUID(),
+        new Date(baseTime + i * 2).toISOString()
+      );
+      if (!evaluated) break;
+      localHandledThrowIdsRef.current.add(evaluated.payload.id);
+      payloads.push(evaluated.payload);
+      rollingState = evaluated.nextState;
+    }
+
+    if (payloads.length === 0) return { error: 'Runde konnte nicht übersprungen werden.' };
+
+    const lastDart = payloads[payloads.length - 1];
+    setThrows((prev) => [...prev, ...payloads]);
+    setLastAnimatedDart({
+      id: lastDart.id,
+      segment: 0,
+      multiplier: 1,
+      timestamp: Date.now(),
+    });
+    triggerHaptic('hit');
+    announceSkippedVisit();
+
+    const nextMatchUpdates: Partial<Pick<MatchRecord, 'status' | 'current_turn_player_id' | 'winner_id'>> = {
+      status: rollingState.isFinished ? 'finished' : 'playing',
+      current_turn_player_id: rollingState.currentTurnPlayerId,
+      winner_id: rollingState.winnerId,
+    };
+    setMatch((prev) => (prev ? { ...prev, ...nextMatchUpdates } : prev));
+
+    try {
+      setIsSyncingAction(true);
+      await insertThrows(payloads);
+      await updateMatchStatus(matchId, nextMatchUpdates);
+      return {};
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Synchronisation fehlgeschlagen.';
+      setError(msg);
+      await loadBundle(matchId, false);
+      return { error: msg };
+    } finally {
+      setIsSyncingAction(false);
+    }
+  }, [matchId, loadBundle]);
+
   const undoLastThrow = useCallback(async (): Promise<{ error?: string }> => {
     const currentState = stateRef.current;
     const currentMatch = matchRef.current;
@@ -449,6 +514,19 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
     await updateMatchStatus(matchId, updates);
   }, [matchId]);
 
+  const updateMatchPrivacy = useCallback(
+    async (updates: {
+      is_live_public?: boolean;
+      is_history_public?: boolean;
+      chat_enabled?: boolean;
+    }) => {
+      if (!matchId) return;
+      setMatch((prev) => (prev ? { ...prev, ...updates } : prev));
+      await updateMatchStatus(matchId, updates);
+    },
+    [matchId]
+  );
+
   const refresh = useCallback(async () => {
     if (matchId) await loadBundle(matchId, false);
   }, [matchId, loadBundle]);
@@ -464,10 +542,12 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
     lastAnimatedDart,
     submitDart,
     submitVisitScore,
+    skipRemainingVisit,
     undoLastThrow,
     startLobbyMatch,
     abortMatch,
     resumeMatch,
+    updateMatchPrivacy,
     refresh,
   };
 }

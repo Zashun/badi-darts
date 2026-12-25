@@ -176,18 +176,24 @@ export function JoinLobbyView({
             ))}
           </div>
 
-          {/* Join as Spectator / TV Board */}
-          <button
-            type="button"
-            onClick={() => {
-              unlockSpeech();
-              onJoinedMatch(foundBundle.match.id, true);
-            }}
-            className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 text-sm font-black text-sky-300 active:scale-[0.98]"
-          >
-            <Eye className="h-4 w-4" />
-            Als Zuschauer / TV-Board öffnen
-          </button>
+          {/* Join as Spectator / TV Board (only if Host enabled live viewing) */}
+          {foundBundle.match.is_live_public !== false ? (
+            <button
+              type="button"
+              onClick={() => {
+                unlockSpeech();
+                onJoinedMatch(foundBundle.match.id, true);
+              }}
+              className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl border border-sky-500/40 bg-sky-500/15 text-sm font-black text-sky-300 active:scale-[0.98]"
+            >
+              <Eye className="h-4 w-4" />
+              Als Zuschauer / TV-Board öffnen
+            </button>
+          ) : (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-950 px-3 py-2.5 text-center text-xs font-semibold text-zinc-400">
+              Live-Zuschauen ist vom Host deaktiviert.
+            </div>
+          )}
 
           {/* Re-join ONLY if this device is already a participant/host of the running match */}
           {foundBundle.match.status === 'playing' && (() => {

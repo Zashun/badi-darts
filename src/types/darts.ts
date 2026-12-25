@@ -39,6 +39,23 @@ export interface MatchRecord {
   created_at: string;
   host_device_uid?: string;
   participant_device_uids?: string[];
+  is_live_public?: boolean;
+  is_history_public?: boolean;
+  chat_enabled?: boolean;
+}
+
+export interface SpectatorRecord {
+  uid: string;
+  last_seen_at: string | number;
+}
+
+export interface ChatMessageRecord {
+  id: string;
+  match_id: string;
+  sender_uid: string;
+  sender_name: string;
+  text: string;
+  created_at: string;
 }
 
 export interface MatchPlayerRecord {
@@ -164,6 +181,7 @@ export interface MatchState {
   winnerName: string | null;
   cricketClosedByAll: Record<number, boolean>;
   visits: VisitGroup[];
+  totalRoundsPlayed: number;
 }
 
 export interface MatchBundle {

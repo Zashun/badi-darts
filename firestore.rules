@@ -14,12 +14,14 @@ rules_version = '2';
 //   created once (first-time bootstrap before public launch).
 // - `/members/{uid}` proves that an authenticated anonymous device has
 //   submitted the matching Club-PIN hash and stores server-enforced
-//   rate-limit timestamps (`last_player_at`, `last_match_at`).
+//   rate-limit timestamps (`last_player_at`, `last_match_at`, optional
+//   `last_chat_at`).
 // - All scoreboard collections (`players`, `matches`, `match_players`,
-//   `throws`) require `isApprovedMember()` for reads (supporting History
-//   and TV Spectator mode, including read-only legacy documents) and
-//   enforce per-device ownership on writes.
-// - Deletes are disabled across all collections.
+//   `throws`, `spectators`, `chat_messages`) require `isApprovedMember()`
+//   for reads (supporting History and TV Spectator mode, including
+//   read-only legacy documents) and enforce per-device ownership on writes.
+// - Deletes are disabled across all collections except a spectator
+//   cleaning up their own presence document (`matches/{matchId}/spectators/{uid}`).
 // - Strict schema, type, size, range, immutability, parent-existence,
 //   per-device ownership, and state-transition validation are enforced
 //   on every create and update.
@@ -42,6 +44,8 @@ rules_version = '2';
 //       to request.time with >= 2s cooldown)
 //   - last_match_at: timestamp (required, epoch 0 on create; mutable alone
 //       to request.time with >= 5s cooldown)
+//   - last_chat_at: timestamp (optional for backward compatibility; mutable alone
+//       to request.time with >= 10s cooldown once set)
 // Operations: read (owner), create (owner + PIN hash match), update (owner + rate limit only), delete disallowed
 //
 // Collection: players
@@ -76,9 +80,13 @@ rules_version = '2';
 //   - host_device_uid: string (required, immutable, 1..64 chars, must equal request.auth.uid on create)
 //   - participant_device_uids: list<string> (required, 1..8 items; [request.auth.uid] on create;
 //       append-only with caller's uid while status == 'lobby')
+//   - is_live_public: bool (optional, mutable by host only)
+//   - is_history_public: bool (optional, mutable by host only)
+//   - chat_enabled: bool (optional, mutable by host only)
 // Operations: read (approved, incl. legacy matches without host_device_uid),
 //             create (approved + host/participant ownership + batched members/{uid}.last_match_at == request.time),
-//             update (approved + non-legacy only; Path A: lobby join adding own uid; Path B: host/participant game progress),
+//             update (approved + non-legacy only; Path A: lobby join adding own uid;
+//                     Path B: host/participant game progress; Path C: host privacy/chat controls),
 //             delete disallowed
 //
 // Subcollection: matches/{matchId}/match_players
@@ -112,12 +120,34 @@ rules_version = '2';
 // Operations: read (approved), create (approved + match device member + parent match exists and status == 'playing'),
 //             update (approved + match device member + parent match exists; only is_undone false->true), delete disallowed
 //
+// Subcollection: matches/{matchId}/spectators
+// Document ID: {spectatorUid} (Firebase Auth UID)
+// Fields:
+//   - uid: string (required, matches spectatorUid, 1..64 chars)
+//   - last_seen_at: timestamp (required, must equal request.time)
+// Operations: read (approved), create/update (approved + owner + parent match exists and live public),
+//             delete (approved + owner, for presence cleanup on unmount)
+//
+// Subcollection: matches/{matchId}/chat_messages
+// Document ID: {msgId} (UUID string, 1..64 chars)
+// Fields:
+//   - id: string (required, immutable, matches msgId, 1..64 chars)
+//   - match_id: string (required, immutable, matches matchId, 1..64 chars)
+//   - sender_uid: string (required, immutable, 1..64 chars, must equal request.auth.uid)
+//   - sender_name: string (required, immutable, 1..24 chars, no ASCII digits 0-9)
+//   - text: string (required, immutable, 1..120 chars, no ASCII digits 0-9)
+//   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
+// Operations: read (approved), create (approved + sender_uid == auth.uid + parent match exists, live public & chat enabled
+//             + batched members/{uid}.last_chat_at == request.time), update & delete disallowed
+//
 // Supported Client Queries (src/services/access.ts, src/services/repository.ts):
 //   - members/{uid}: getDoc by auth.uid
 //   - players: where('owner_device_uid', '==', uid)
 //   - matches: getDoc by id, where('join_code', '==', code) limit(1), orderBy('created_at', 'desc') limit(n), onSnapshot
 //   - matches/{matchId}/match_players: orderBy('turn_order', 'asc'), onSnapshot
 //   - matches/{matchId}/throws: orderBy('created_at', 'asc'), onSnapshot
+//   - matches/{matchId}/spectators: onSnapshot collection
+//   - matches/{matchId}/chat_messages: orderBy('created_at', 'asc') limit(50), onSnapshot
 //
 // ===============================================================
 
@@ -226,6 +256,21 @@ service cloud.firestore {
              dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
     }
 
+    // Validate optional boolean field on a map
+    function isValidOptionalBool(mapData, field) {
+      return !(field in mapData) || mapData[field] is bool;
+    }
+
+    // Check if a match is publicly viewable live (defaults to true when flag is absent)
+    function isMatchLivePublic(matchData) {
+      return !('is_live_public' in matchData) || matchData.is_live_public == true;
+    }
+
+    // Check if spectator chat is enabled on a match (defaults to true when flag is absent)
+    function isMatchChatEnabled(matchData) {
+      return !('chat_enabled' in matchData) || matchData.chat_enabled == true;
+    }
+
     // ===============================================================
     // Domain Validators (used in both create and update)
     // ===============================================================
@@ -239,15 +284,18 @@ service cloud.firestore {
     }
 
     function isValidMember(data, uid) {
-      let allowedFields = ['uid', 'pin_hash', 'created_at', 'last_player_at', 'last_match_at'];
-      return hasOnlyAllowedFields(allowedFields) &&
-             hasExactFields(data, allowedFields) &&
+      let requiredFields = ['uid', 'pin_hash', 'created_at', 'last_player_at', 'last_match_at'];
+      let allowedFields = ['uid', 'pin_hash', 'created_at', 'last_player_at', 'last_match_at', 'last_chat_at'];
+      return hasRequiredFieldsOn(data, requiredFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             hasOnlyAllowedFieldsOn(data, allowedFields) &&
              data.uid is string &&
              data.uid == uid &&
              isValidSha256Hex(data.pin_hash) &&
              data.created_at is timestamp &&
              data.last_player_at is timestamp &&
-             data.last_match_at is timestamp;
+             data.last_match_at is timestamp &&
+             (!('last_chat_at' in data) || data.last_chat_at is timestamp);
     }
 
     function isValidMemberRateLimitUpdate() {
@@ -257,7 +305,12 @@ service cloud.firestore {
               request.resource.data.last_player_at >= resource.data.last_player_at + duration.value(2, 's')) ||
              (affected.hasOnly(['last_match_at']) &&
               request.resource.data.last_match_at == request.time &&
-              request.resource.data.last_match_at >= resource.data.last_match_at + duration.value(5, 's'));
+              request.resource.data.last_match_at >= resource.data.last_match_at + duration.value(5, 's')) ||
+             (affected.hasOnly(['last_chat_at']) &&
+              'last_chat_at' in request.resource.data &&
+              request.resource.data.last_chat_at == request.time &&
+              (!('last_chat_at' in resource.data) ||
+               request.resource.data.last_chat_at >= resource.data.last_chat_at + duration.value(10, 's')));
     }
 
     // Shared validator for an embedded Player snapshot (in match_players; excludes owner_device_uid)
@@ -308,7 +361,7 @@ service cloud.firestore {
     }
 
     function isValidMatch(data, matchId) {
-      let allowedFields = [
+      let requiredFields = [
         'id',
         'join_code',
         'mode',
@@ -321,8 +374,25 @@ service cloud.firestore {
         'host_device_uid',
         'participant_device_uids'
       ];
-      return hasOnlyAllowedFields(allowedFields) &&
-             hasExactFields(data, allowedFields) &&
+      let allowedFields = [
+        'id',
+        'join_code',
+        'mode',
+        'is_single_device',
+        'settings',
+        'status',
+        'current_turn_player_id',
+        'winner_id',
+        'created_at',
+        'host_device_uid',
+        'participant_device_uids',
+        'is_live_public',
+        'is_history_public',
+        'chat_enabled'
+      ];
+      return hasRequiredFieldsOn(data, requiredFields) &&
+             hasOnlyAllowedFields(allowedFields) &&
+             hasOnlyAllowedFieldsOn(data, allowedFields) &&
              isValidId(data.id) &&
              data.id == matchId &&
              isValidJoinCode(data.join_code) &&
@@ -337,7 +407,10 @@ service cloud.firestore {
              isValidId(data.host_device_uid) &&
              data.participant_device_uids is list &&
              data.participant_device_uids.size() >= 1 &&
-             data.participant_device_uids.size() <= 8;
+             data.participant_device_uids.size() <= 8 &&
+             isValidOptionalBool(data, 'is_live_public') &&
+             isValidOptionalBool(data, 'is_history_public') &&
+             isValidOptionalBool(data, 'chat_enabled');
     }
 
     function isValidMatchStatusTransition(prevStatus, nextStatus) {
@@ -414,6 +487,33 @@ service cloud.firestore {
              isValidDateString(data.created_at);
     }
 
+    function isValidSpectator(data, spectatorUid) {
+      let allowedFields = ['uid', 'last_seen_at'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             isValidId(data.uid) &&
+             data.uid == spectatorUid &&
+             data.last_seen_at is timestamp;
+    }
+
+    function isValidChatMessage(data, matchId, msgId) {
+      let allowedFields = ['id', 'match_id', 'sender_uid', 'sender_name', 'text', 'created_at'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             isValidId(data.id) &&
+             data.id == msgId &&
+             isValidId(data.match_id) &&
+             data.match_id == matchId &&
+             isValidId(data.sender_uid) &&
+             isBoundedString(data.sender_name, 1, 24) &&
+             !data.sender_name.matches(".*[0-9].*") &&
+             data.sender_name.matches("^[^0-9]*$") &&
+             isBoundedString(data.text, 1, 120) &&
+             !data.text.matches(".*[0-9].*") &&
+             data.text.matches("^[^0-9]*$") &&
+             isValidDateString(data.created_at);
+    }
+
     // ===============================================================
     // Collection Rules
     // ===============================================================
@@ -436,7 +536,9 @@ service cloud.firestore {
                          get(/databases/$(database)/documents/_config/access).data.pin_hash &&
                        request.resource.data.created_at == request.time &&
                        request.resource.data.last_player_at == timestamp.value(0) &&
-                       request.resource.data.last_match_at == timestamp.value(0);
+                       request.resource.data.last_match_at == timestamp.value(0) &&
+                       (!('last_chat_at' in request.resource.data) ||
+                        request.resource.data.last_chat_at == timestamp.value(0));
       allow update: if isOwner(uid) &&
                        isValidMember(request.resource.data, uid) &&
                        areImmutableFieldsUnchanged(['uid', 'pin_hash', 'created_at']) &&
@@ -504,7 +606,24 @@ service cloud.firestore {
                           isValidMatchStatusTransition(
                             resource.data.status,
                             request.resource.data.status
-                          ))
+                          )) ||
+                         // Path C: Host privacy & spectator chat controls
+                         (resource.data.host_device_uid == request.auth.uid &&
+                          request.resource.data.diff(resource.data).affectedKeys()
+                            .hasOnly(['is_live_public', 'is_history_public', 'chat_enabled']) &&
+                          areImmutableFieldsUnchanged([
+                            'id',
+                            'join_code',
+                            'mode',
+                            'is_single_device',
+                            'settings',
+                            'status',
+                            'current_turn_player_id',
+                            'winner_id',
+                            'created_at',
+                            'host_device_uid',
+                            'participant_device_uids'
+                          ]))
                        );
       allow delete: if false;
 
@@ -541,6 +660,31 @@ service cloud.firestore {
                          exists(/databases/$(database)/documents/matches/$(matchId)) &&
                          isMatchDeviceMember(matchId);
         allow delete: if false;
+      }
+
+      // Spectator presence heartbeats (owner-only upsert/cleanup while parent match is live public)
+      match /spectators/{spectatorUid} {
+        allow read: if isApprovedMember();
+        allow create, update: if isApprovedMember() &&
+                                 isOwner(spectatorUid) &&
+                                 isValidSpectator(request.resource.data, spectatorUid) &&
+                                 request.resource.data.last_seen_at == request.time &&
+                                 exists(/databases/$(database)/documents/matches/$(matchId)) &&
+                                 isMatchLivePublic(get(/databases/$(database)/documents/matches/$(matchId)).data);
+        allow delete: if isApprovedMember() && isOwner(spectatorUid);
+      }
+
+      // Spectator live chat (append-only, no digits allowed, 10s server-side rate limit via members/{uid}.last_chat_at)
+      match /chat_messages/{msgId} {
+        allow read: if isApprovedMember();
+        allow create: if isApprovedMember() &&
+                         isValidChatMessage(request.resource.data, matchId, msgId) &&
+                         request.resource.data.sender_uid == request.auth.uid &&
+                         exists(/databases/$(database)/documents/matches/$(matchId)) &&
+                         isMatchLivePublic(get(/databases/$(database)/documents/matches/$(matchId)).data) &&
+                         isMatchChatEnabled(get(/databases/$(database)/documents/matches/$(matchId)).data) &&
+                         getAfter(/databases/$(database)/documents/members/$(request.auth.uid)).data.last_chat_at == request.time;
+        allow update, delete: if false;
       }
     }
 

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Calculator, Check, Delete, Hash, Undo2, X } from 'lucide-react';
+import { Calculator, Check, Delete, Hash, SkipForward, Undo2, X } from 'lucide-react';
 import { CRICKET_TARGETS } from '../game/constants';
 import type { MatchState, Multiplier } from '../types/darts';
 
@@ -8,12 +8,20 @@ interface KeypadProps {
   disabled?: boolean;
   onDart: (segment: number, multiplier: Multiplier) => Promise<{ error?: string }>;
   onVisitScore: (score: number) => Promise<{ error?: string }>;
+  onSkipVisit: () => Promise<{ error?: string }>;
   onUndo: () => Promise<{ error?: string }>;
 }
 
 const QUICK_SCORES = [26, 41, 45, 60, 85, 100, 140, 180];
 
-export function Keypad({ matchState, disabled = false, onDart, onVisitScore, onUndo }: KeypadProps) {
+export function Keypad({
+  matchState,
+  disabled = false,
+  onDart,
+  onVisitScore,
+  onSkipVisit,
+  onUndo,
+}: KeypadProps) {
   const [multiplier, setMultiplier] = useState<Multiplier>(1);
   const [inputMode, setInputMode] = useState<'dart' | 'sum'>('dart');
   const [sumBuffer, setSumBuffer] = useState('');
@@ -90,18 +98,32 @@ export function Keypad({ matchState, disabled = false, onDart, onVisitScore, onU
           </button>
         </div>
 
-        <button
-          type="button"
-          disabled={!canUndo}
-          onClick={() => {
-            setFeedbackError(null);
-            onUndo();
-          }}
-          className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl border border-amber-500/40 bg-amber-500/15 text-sm font-bold text-amber-300 transition active:scale-[0.98] disabled:opacity-35"
-        >
-          <Undo2 className="h-4 w-4" />
-          Letzten Wurf rückgängig
-        </button>
+        <div className="grid grid-cols-2 gap-2">
+          <button
+            type="button"
+            disabled={disabled || target === null}
+            onClick={() => {
+              setFeedbackError(null);
+              void onSkipVisit();
+            }}
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-extrabold text-zinc-200 transition active:scale-[0.98] disabled:opacity-35"
+          >
+            <SkipForward className="h-4 w-4 text-rose-400" />
+            Runde überspringen
+          </button>
+          <button
+            type="button"
+            disabled={!canUndo}
+            onClick={() => {
+              setFeedbackError(null);
+              onUndo();
+            }}
+            className="flex min-h-[48px] items-center justify-center gap-1.5 rounded-xl border border-amber-500/40 bg-amber-500/15 text-xs font-extrabold text-amber-300 transition active:scale-[0.98] disabled:opacity-35"
+          >
+            <Undo2 className="h-4 w-4" />
+            Undo
+          </button>
+        </div>
       </div>
     );
   }
@@ -168,12 +190,12 @@ export function Keypad({ matchState, disabled = false, onDart, onVisitScore, onU
           ))}
         </div>
 
-        <div className="grid grid-cols-2 gap-1.5">
+        <div className="grid grid-cols-3 gap-1.5">
           <button
             type="button"
             disabled={disabled}
             onClick={() => handleDartPress(25, 1)}
-            className="min-h-[52px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-base font-black text-emerald-300 active:scale-[0.97] disabled:opacity-40"
+            className="min-h-[52px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-sm font-black text-emerald-300 active:scale-[0.97] disabled:opacity-40"
           >
             25 · BULL
           </button>
@@ -181,9 +203,22 @@ export function Keypad({ matchState, disabled = false, onDart, onVisitScore, onU
             type="button"
             disabled={disabled}
             onClick={() => handleDartPress(25, 2)}
-            className="min-h-[52px] rounded-xl border border-rose-500/40 bg-rose-500/20 text-base font-black text-rose-300 active:scale-[0.97] disabled:opacity-40"
+            className="min-h-[52px] rounded-xl border border-rose-500/40 bg-rose-500/20 text-sm font-black text-rose-300 active:scale-[0.97] disabled:opacity-40"
           >
-            50 · BULLSEYE
+            50 · DBULL
+          </button>
+          <button
+            type="button"
+            disabled={disabled}
+            onClick={() => {
+              setFeedbackError(null);
+              void onSkipVisit();
+            }}
+            className="flex min-h-[52px] items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-black text-zinc-200 active:scale-[0.97] disabled:opacity-40"
+            title="Rest der Runde als Miss überspringen"
+          >
+            <SkipForward className="h-4 w-4 text-rose-400" />
+            <span>Skip</span>
           </button>
         </div>
       </div>
@@ -288,30 +323,43 @@ export function Keypad({ matchState, disabled = false, onDart, onVisitScore, onU
             ))}
           </div>
 
-          <div className="grid grid-cols-3 gap-1.5">
+          <div className="grid grid-cols-4 gap-1.5">
             <button
               type="button"
               disabled={disabled}
               onClick={() => handleDartPress(0, 1)}
-              className="min-h-[48px] rounded-xl border border-rose-500/40 bg-rose-500/15 text-sm font-black text-rose-300 active:scale-[0.97] disabled:opacity-40"
+              className="min-h-[48px] rounded-xl border border-rose-500/40 bg-rose-500/15 text-xs font-black text-rose-300 active:scale-[0.97] disabled:opacity-40 sm:text-sm"
             >
-              MISS (0)
+              MISS
             </button>
             <button
               type="button"
               disabled={disabled}
               onClick={() => handleDartPress(25, 1)}
-              className="min-h-[48px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-sm font-black text-emerald-300 active:scale-[0.97] disabled:opacity-40"
+              className="min-h-[48px] rounded-xl border border-emerald-500/40 bg-emerald-500/15 text-xs font-black text-emerald-300 active:scale-[0.97] disabled:opacity-40 sm:text-sm"
             >
-              25 · BULL
+              25 BULL
             </button>
             <button
               type="button"
               disabled={disabled}
               onClick={() => handleDartPress(25, 2)}
-              className="min-h-[48px] rounded-xl border border-rose-500/40 bg-rose-500/20 text-sm font-black text-rose-300 active:scale-[0.97] disabled:opacity-40"
+              className="min-h-[48px] rounded-xl border border-rose-500/40 bg-rose-500/20 text-xs font-black text-rose-300 active:scale-[0.97] disabled:opacity-40 sm:text-sm"
             >
-              50 · DBULL
+              50 DBULL
+            </button>
+            <button
+              type="button"
+              disabled={disabled}
+              onClick={() => {
+                setFeedbackError(null);
+                void onSkipVisit();
+              }}
+              className="flex min-h-[48px] items-center justify-center gap-1 rounded-xl border border-zinc-700 bg-zinc-900 text-xs font-black text-zinc-200 active:scale-[0.97] disabled:opacity-40"
+              title="Restliche Darts dieser Runde als Miss überspringen"
+            >
+              <SkipForward className="h-3.5 w-3.5 text-rose-400" />
+              <span>Skip</span>
             </button>
           </div>
         </>

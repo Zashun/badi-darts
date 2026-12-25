@@ -48,6 +48,11 @@ export function MatchSetup({
   // Around the Clock settings
   const [includeBull, setIncludeBull] = useState(true);
 
+  // Live / Privacy / Chat settings
+  const [isLivePublic, setIsLivePublic] = useState(true);
+  const [isHistoryPublic, setIsHistoryPublic] = useState(true);
+  const [chatEnabled, setChatEnabled] = useState(true);
+
   // Players
   const [dbPlayers, setDbPlayers] = useState<Player[]>([]);
   const [selectedPlayers, setSelectedPlayers] = useState<Player[]>([]);
@@ -148,6 +153,9 @@ export function MatchSetup({
         isSingleDevice,
         settings,
         players: playersForMatch,
+        isLivePublic,
+        isHistoryPublic,
+        chatEnabled,
       });
       onMatchCreated(bundle);
     } catch (err) {
@@ -502,6 +510,62 @@ export function MatchSetup({
             </div>
           )}
         </div>
+      </section>
+
+      {/* Live, Privacy & Chat Settings */}
+      <section className="space-y-2 rounded-2xl border border-zinc-800 bg-zinc-900/70 p-3.5">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-zinc-400">
+          Live, Historie &amp; Chat
+        </h2>
+
+        <label className="flex min-h-[46px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 px-3">
+          <div>
+            <span className="block text-xs font-bold text-zinc-100">Live-Zuschauen erlauben</span>
+            <span className="block text-[10px] text-zinc-400">
+              Auch während des Spiels jederzeit umschaltbar
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={isLivePublic}
+            onChange={(e) => setIsLivePublic(e.target.checked)}
+            className="h-5 w-5 accent-emerald-500"
+          />
+        </label>
+
+        <label className="flex min-h-[46px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 px-3">
+          <div>
+            <span className="block text-xs font-bold text-zinc-100">
+              In öffentlicher Historie anzeigen
+            </span>
+            <span className="block text-[10px] text-zinc-400">
+              Wenn aus: nur für dich unter „Private Matches“
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={isHistoryPublic}
+            onChange={(e) => setIsHistoryPublic(e.target.checked)}
+            className="h-5 w-5 accent-emerald-500"
+          />
+        </label>
+
+        <label className="flex min-h-[46px] cursor-pointer items-center justify-between gap-3 rounded-xl border border-zinc-800 bg-zinc-950 px-3">
+          <div>
+            <span className="block text-xs font-bold text-zinc-100">
+              Zuschauer-Chat (Live-Vorlesen)
+            </span>
+            <span className="block text-[10px] text-zinc-400">
+              Ohne Zahlen, max. 1 Nachricht alle 10 Sek.
+            </span>
+          </div>
+          <input
+            type="checkbox"
+            checked={chatEnabled}
+            onChange={(e) => setChatEnabled(e.target.checked)}
+            className="h-5 w-5 accent-emerald-500"
+          />
+        </label>
       </section>
 
       {error && (
