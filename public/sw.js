@@ -1,5 +1,5 @@
 const CACHE_NAME = 'badi-darts-__SW_CACHE_VERSION__';
-const APP_SHELL = ['./', './index.html', './manifest.json', './logo.png', './icon-192.png'];
+const APP_SHELL = ['./', './index.html', './logo.png', './icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(
@@ -52,8 +52,8 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  // Never serve stale sw.js itself
-  if (url.pathname.endsWith('/sw.js')) return;
+  // Never serve stale sw.js or manifest.json (speeds up WebAPK orientation/icon updates)
+  if (url.pathname.endsWith('/sw.js') || url.pathname.endsWith('/manifest.json')) return;
 
   // Stale-while-revalidate for same-origin static assets
   event.respondWith(
