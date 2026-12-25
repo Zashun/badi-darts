@@ -1,17 +1,84 @@
-import { ArrowLeft, Eye, Trophy } from 'lucide-react';
+import { useState } from 'react';
+import { ArrowLeft, Eye, FlagOff, Play, Trophy } from 'lucide-react';
 import { formatDartLabel } from '../game/constants';
 import { computeMatchState, formatMatchModeLabel } from '../game/engine';
-import type { MatchBundle } from '../types/darts';
+import { updateMatchStatus } from '../services/repository';
+import { unlockSpeech } from '../services/speech';
+import type { MatchBundle, MatchRecord } from '../types/darts';
 
 interface MatchDetailViewProps {
   bundle: MatchBundle;
+  currentLocalPlayerId: string | null;
+  onSelectLocalPlayer: (playerId: string) => void;
   onBack: () => void;
   onOpenLive: (matchId: string, asSpectator: boolean) => void;
+  onMatchUpdated: (updated: MatchRecord) => void;
 }
 
-export function MatchDetailView({ bundle, onBack, onOpenLive }: MatchDetailViewProps) {
+export function MatchDetailView({
+  bundle,
+  currentLocalPlayerId,
+  onSelectLocalPlayer,
+  onBack,
+  onOpenLive,
+  onMatchUpdated,
+}: MatchDetailViewProps) {
+  const [confirmAbort, setConfirmAbort] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [actionError, setActionError] = useState<string | null>(null);
+
   const state = computeMatchState(bundle.match, bundle.matchPlayers, bundle.throws);
   const isOngoing = bundle.match.status === 'playing' || bundle.match.status === 'lobby';
+  const isAborted = bundle.match.status === 'finished' && !state.winnerId;
+
+  const myParticipant = bundle.matchPlayers.find(
+    (mp) => mp.player_id === currentLocalPlayerId
+  );
+
+  const handleAbort = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const updates = {
+        status: 'finished' as const,
+        current_turn_player_id: null,
+        winner_id: null,
+      };
+      await updateMatchStatus(bundle.match.id, updates);
+      onMatchUpdated({ ...bundle.match, ...updates });
+      setConfirmAbort(false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Match konnte nicht beendet werden.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleResume = async () => {
+    setBusy(true);
+    setActionError(null);
+    try {
+      const nextTurnPlayerId =
+        state.currentTurnPlayerId ?? bundle.matchPlayers[0]?.player_id ?? null;
+      const updates = {
+        status: 'playing' as const,
+        current_turn_player_id: nextTurnPlayerId,
+        winner_id: null,
+      };
+      await updateMatchStatus(bundle.match.id, updates);
+      onMatchUpdated({ ...bundle.match, ...updates });
+      unlockSpeech();
+      onOpenLive(bundle.match.id, false);
+    } catch (err) {
+      setActionError(
+        err instanceof Error ? err.message : 'Match konnte nicht fortgesetzt werden.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
 
   return (
     <div className="mx-auto max-w-3xl space-y-4 px-3 py-4 pb-20">
@@ -32,10 +99,148 @@ export function MatchDetailView({ bundle, onBack, onOpenLive }: MatchDetailViewP
             className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-sky-500/20 px-3 text-xs font-bold text-sky-300 ring-1 ring-sky-500/40"
           >
             <Eye className="h-4 w-4" />
-            Live verfolgen
+            Zuschauen (TV)
           </button>
         )}
       </div>
+
+      {actionError && (
+        <div className="rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 py-2 text-center text-xs font-semibold text-rose-200">
+          {actionError}
+        </div>
+      )}
+
+      {/* Re-join / Abort controls for ongoing or aborted matches */}
+      {isOngoing && (
+        <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-zinc-900 p-4">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="block text-[11px] font-black uppercase tracking-wider text-amber-300">
+                {bundle.match.status === 'lobby' ? 'Offene Lobby' : 'Match läuft (Live)'}
+              </span>
+              <span className="text-sm font-bold text-zinc-200">
+                Weiterspielen, wieder einsteigen oder sauber beenden
+              </span>
+            </div>
+          </div>
+
+          {bundle.match.is_single_device ? (
+            <button
+              type="button"
+              onClick={() => {
+                unlockSpeech();
+                onOpenLive(bundle.match.id, false);
+              }}
+              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
+            >
+              <Play className="h-4 w-4 fill-current" />
+              Weiterspielen
+            </button>
+          ) : (
+            <div className="space-y-2">
+              {myParticipant && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    unlockSpeech();
+                    onOpenLive(bundle.match.id, false);
+                  }}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Als {myParticipant.player?.name ?? 'Teilnehmer'} weiterspielen
+                </button>
+              )}
+
+              <div className="flex flex-wrap gap-1.5">
+                {bundle.matchPlayers.map((mp) => {
+                  const isMe = mp.player_id === currentLocalPlayerId;
+                  return (
+                    <button
+                      key={`detail-rejoin-${mp.id}`}
+                      type="button"
+                      onClick={() => {
+                        unlockSpeech();
+                        onSelectLocalPlayer(mp.player_id);
+                        onOpenLive(bundle.match.id, false);
+                      }}
+                      className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
+                        isMe
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                          : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:border-emerald-500/50'
+                      }`}
+                    >
+                      <span
+                        className="h-2.5 w-2.5 rounded-full"
+                        style={{ backgroundColor: mp.player?.avatar_color ?? '#10b981' }}
+                      />
+                      Als {mp.player?.name ?? 'Spieler'} einsteigen
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {!confirmAbort ? (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => setConfirmAbort(true)}
+              className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+            >
+              <FlagOff className="h-3.5 w-3.5" />
+              Match beenden / abbrechen
+            </button>
+          ) : (
+            <div className="flex items-center justify-between gap-2 rounded-xl border border-rose-500/40 bg-rose-500/10 p-2.5">
+              <span className="text-xs font-semibold text-rose-200">
+                Wirklich aus „Live“ beenden?
+              </span>
+              <div className="flex gap-1.5">
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => setConfirmAbort(false)}
+                  className="min-h-[36px] rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 text-xs font-bold text-zinc-200"
+                >
+                  Nein
+                </button>
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={handleAbort}
+                  className="min-h-[36px] rounded-lg bg-rose-500 px-3 text-xs font-black text-white disabled:opacity-50"
+                >
+                  Ja, beenden
+                </button>
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isAborted && (
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-rose-500/35 bg-rose-500/10 px-4 py-3">
+          <div>
+            <span className="block text-xs font-black uppercase tracking-wider text-rose-300">
+              Match abgebrochen
+            </span>
+            <span className="text-xs text-zinc-300">
+              Wird nicht mehr als Live angezeigt.
+            </span>
+          </div>
+          <button
+            type="button"
+            disabled={busy}
+            onClick={handleResume}
+            className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-zinc-950 disabled:opacity-50"
+          >
+            <Play className="h-3.5 w-3.5 fill-current" />
+            Wieder aufnehmen
+          </button>
+        </div>
+      )}
 
       <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
@@ -44,7 +249,11 @@ export function MatchDetailView({ bundle, onBack, onOpenLive }: MatchDetailViewP
               {formatMatchModeLabel(bundle.match)}
             </span>
             <h1 className="text-xl font-black text-white">
-              {state.winnerName ? `${state.winnerName} gewinnt` : 'Laufendes Match'}
+              {state.winnerName
+                ? `${state.winnerName} gewinnt`
+                : isAborted
+                  ? 'Match abgebrochen'
+                  : 'Laufendes Match'}
             </h1>
           </div>
           <span className="rounded-lg bg-zinc-950 px-2.5 py-1 font-mono text-xs font-bold text-zinc-400 ring-1 ring-zinc-800">

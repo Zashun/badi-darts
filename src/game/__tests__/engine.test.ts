@@ -1,6 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { computeMatchState, evaluateNextThrow } from '../engine';
-import { decomposeVisitScore, getCheckoutSuggestion } from '../checkouts';
+import {
+  decomposeVisitScore,
+  getCheckoutAlternatives,
+  getCheckoutSuggestion,
+} from '../checkouts';
 import type {
   MatchPlayerRecord,
   MatchRecord,
@@ -219,6 +223,21 @@ describe('X01 Rules & Checkouts', () => {
     expect(getCheckoutSuggestion(60, 1, 'master')).toEqual(['T20']);
     expect(getCheckoutSuggestion(1, 3, 'double')).toBeNull();
     expect(getCheckoutSuggestion(1, 1, 'single')).toEqual(['1']);
+  });
+
+  it('provides practical Double-Out checkout alternatives', () => {
+    const routes82Three = getCheckoutAlternatives(82, 3, 'double');
+    expect(routes82Three).toContainEqual(['BULL', 'D16']);
+    expect(routes82Three).toContainEqual(['T14', 'D20']);
+    expect(routes82Three).toContainEqual(['2', 'T20', 'D10']);
+
+    const routes82Two = getCheckoutAlternatives(82, 2, 'double');
+    expect(routes82Two).toContainEqual(['BULL', 'D16']);
+    expect(routes82Two).toContainEqual(['T14', 'D20']);
+    expect(routes82Two.every((r) => r.length <= 2)).toBe(true);
+
+    expect(getCheckoutAlternatives(40, 1, 'double')).toEqual([['D20']]);
+    expect(getCheckoutAlternatives(159, 3, 'double')).toEqual([]);
   });
 
   it('decomposes Numpad visit scores and rejects impossible totals', () => {

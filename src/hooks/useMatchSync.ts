@@ -39,6 +39,8 @@ export interface UseMatchSyncResult {
   submitVisitScore: (score: number) => Promise<{ error?: string }>;
   undoLastThrow: () => Promise<{ error?: string }>;
   startLobbyMatch: () => Promise<void>;
+  abortMatch: () => Promise<void>;
+  resumeMatch: () => Promise<void>;
   refresh: () => Promise<void>;
 }
 
@@ -417,6 +419,36 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
     await updateMatchStatus(matchId, updates);
   }, [matchId]);
 
+  const abortMatch = useCallback(async () => {
+    const currentMatch = matchRef.current;
+    if (!currentMatch || !matchId) return;
+
+    const updates = {
+      status: 'finished' as const,
+      current_turn_player_id: null,
+      winner_id: null,
+    };
+    setMatch((prev) => (prev ? { ...prev, ...updates } : prev));
+    await updateMatchStatus(matchId, updates);
+  }, [matchId]);
+
+  const resumeMatch = useCallback(async () => {
+    const currentMatch = matchRef.current;
+    const currentState = stateRef.current;
+    const currentPlayers = [...playersRef.current].sort((a, b) => a.turn_order - b.turn_order);
+    if (!currentMatch || !matchId || currentPlayers.length === 0) return;
+
+    const nextTurnPlayerId =
+      currentState?.currentTurnPlayerId ?? currentPlayers[0].player_id;
+    const updates = {
+      status: 'playing' as const,
+      current_turn_player_id: nextTurnPlayerId,
+      winner_id: null,
+    };
+    setMatch((prev) => (prev ? { ...prev, ...updates } : prev));
+    await updateMatchStatus(matchId, updates);
+  }, [matchId]);
+
   const refresh = useCallback(async () => {
     if (matchId) await loadBundle(matchId, false);
   }, [matchId, loadBundle]);
@@ -434,6 +466,8 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
     submitVisitScore,
     undoLastThrow,
     startLobbyMatch,
+    abortMatch,
+    resumeMatch,
     refresh,
   };
 }

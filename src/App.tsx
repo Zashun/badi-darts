@@ -157,6 +157,12 @@ export function App() {
             matchPlayers={matchSync.matchPlayers}
             isHost={isHost}
             onStartMatch={matchSync.startLobbyMatch}
+            onAbortLobby={async () => {
+              await matchSync.abortMatch();
+              setActiveMatchId(null);
+              setIsSpectator(false);
+              setActiveTab('history');
+            }}
             onLeave={handleExitMatch}
           />
         ) : inActiveMatch ? (
@@ -198,11 +204,18 @@ export function App() {
         ) : selectedHistoryBundle ? (
           <MatchDetailView
             bundle={selectedHistoryBundle}
+            currentLocalPlayerId={localPlayerId}
+            onSelectLocalPlayer={handleSelectLocalPlayer}
             onBack={() => setSelectedHistoryBundle(null)}
             onOpenLive={(id, spectator) => {
               setSelectedHistoryBundle(null);
               setIsSpectator(spectator);
               setActiveMatchId(id);
+            }}
+            onMatchUpdated={(updated) => {
+              setSelectedHistoryBundle((prev) =>
+                prev ? { ...prev, match: updated } : prev
+              );
             }}
           />
         ) : (

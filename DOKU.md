@@ -26,7 +26,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/App.tsx` – Access-Gate (`PinGate`), Nav (`play`/`join`/`history`), `?join=CODE`, Update-Banner
 - `src/types/darts.ts` – DB-Typen, Match-Settings, `MatchState`, `ThrowEvent`, `VisitGroup`
 - `src/game/constants.ts` – Echte Board-Reihenfolge, SVG-Koordinaten, Dart-Labels, deutsche Speech-Texte
-- `src/game/checkouts.ts` – PDC-Double-Out-Tabelle (2–170), Single/Master-Solver, Summen-Zerlegung (0–180)
+- `src/game/checkouts.ts` – PDC-Double-Out-Tabelle (2–170), `getCheckoutAlternatives` (bis 3 Routen), Summen-Zerlegung (0–180)
 - `src/game/engine.ts` – Event-Sourced State-Engine (`computeMatchState`, `evaluateNextThrow`)
 - `src/game/__tests__/engine.test.ts` – Unit-Tests für X01, Bust, Undo, Multi-Leg, Cricket, ATC, Checkouts
 - `src/services/firebase.ts` – Firebase-App, Auth, Firestore & optional App Check Init
@@ -39,13 +39,13 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/components/PinGate.tsx` – Mobile-First 6-stelliger Club-PIN-Gate mit Touch-Numpad
 - `src/components/Header.tsx` – `BaDi Darts` Logo & Header, Nav-Tabs, Live/Lokal-Status, Mute-Toggle
 - `src/components/Dartboard.tsx` – Exakte SVG-Scheibe (einklappbar), Framer-Motion-Pfeilflug, Klick-Eingabe
-- `src/components/Scoreboard.tsx` – X01-Karten + Live-Checkout, Cricket-Matrix (`/ X ○`), ATC-Fortschritt
+- `src/components/Scoreboard.tsx` – X01-Karten + prominenter Checkout-Banner (Alternativen), Cricket-Matrix, ATC-Fortschritt
 - `src/components/Keypad.tsx` – Thumb-Zone (min. 48px): Einzel-Dart, Summen-Pad (X01), Cricket, ATC, Undo
 - `src/components/MatchSetup.tsx` – Hero-Logo, Modus, Regeln, Pass & Play vs. Live-Lobby, Profile/Quick-Add
-- `src/components/LobbyView.tsx` – Join-by-Code, Zuschauer-Option, QR-Code, Warteraum
-- `src/components/ActiveMatchView.tsx` – Split-Layout (Board/Score oben, Keypad unten), Share-Modal, Winner-Overlay
-- `src/components/HistoryView.tsx` – Öffentliche Liste aller Spiele (Filter: Alle/Live/Beendet)
-- `src/components/MatchDetailView.tsx` – Spieler-Stats & Wurf-für-Wurf-Protokoll je Leg/Runde
+- `src/components/LobbyView.tsx` – Join-by-Code, Re-Join für laufende Matches, Lobby-Abbruch, QR-Code, Warteraum
+- `src/components/ActiveMatchView.tsx` – Split-Layout, Match-Beenden/Abbrechen-Dialog, Aborted-Overlay, Share-Modal, Winner-Overlay
+- `src/components/HistoryView.tsx` – Öffentliche Liste (Status: Lobby/Live/Beendet/Abgebrochen)
+- `src/components/MatchDetailView.tsx` – Re-Join als Teilnehmer, Match beenden/fortsetzen, Stats & Wurf-Protokoll
 
 ## Firestore Collections & Anti-Bot-Schutz
 - `_config/access` (Server-only): `pin_hash` (64-Hex SHA-256), `created_at` – Lesen/Update/Delete für Clients verboten; Einmal-`create` nur falls nicht existent.

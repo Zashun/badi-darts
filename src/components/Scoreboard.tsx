@@ -1,4 +1,5 @@
-import { Trophy, Target } from 'lucide-react';
+import { Trophy, Target, Sparkles } from 'lucide-react';
+import { getCheckoutAlternatives } from '../game/checkouts';
 import { CRICKET_TARGETS, formatDartLabel } from '../game/constants';
 import type { CricketSettings, MatchState, X01Settings } from '../types/darts';
 
@@ -36,6 +37,20 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
           : players.length === 3
             ? 'grid-cols-3'
             : 'grid-cols-2 sm:grid-cols-4';
+
+    const activePlayerState = players.find((p) => p.player.id === currentTurnPlayerId);
+    const activeDartsLeft = (4 - matchState.currentDartIndex) as 1 | 2 | 3;
+    const activeCheckoutRoutes =
+      !matchState.isFinished &&
+      match.status !== 'finished' &&
+      activePlayerState?.x01 &&
+      (activePlayerState.x01.hasOpened || x01Settings.inMode === 'single')
+        ? getCheckoutAlternatives(
+            activePlayerState.x01.remaining,
+            activeDartsLeft,
+            x01Settings.outMode
+          )
+        : [];
 
     return (
       <div className="space-y-2">
@@ -139,6 +154,45 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
             );
           })}
         </div>
+
+        {/* Prominent Checkout Recommendation Banner for active player */}
+        {activeCheckoutRoutes.length > 0 && activePlayerState?.x01 && (
+          <div className="rounded-2xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-zinc-900/90 px-3 py-2.5 shadow-[0_0_24px_rgba(16,185,129,0.16)]">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300">
+                <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+                <span>
+                  Checkout · {activePlayerState.player.name} · Rest {activePlayerState.x01.remaining}
+                </span>
+              </div>
+              <span className="rounded-md bg-zinc-950/70 px-1.5 py-0.5 text-[10px] font-bold text-zinc-300 tabular-nums">
+                {activeDartsLeft} {activeDartsLeft === 1 ? 'Dart' : 'Darts'}
+              </span>
+            </div>
+
+            <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
+              {activeCheckoutRoutes[0].map((step, idx) => (
+                <div key={`primary-co-${idx}`} className="flex items-center gap-1.5">
+                  {idx > 0 && <span className="text-xs font-bold text-emerald-500/80">→</span>}
+                  <span className="rounded-lg bg-emerald-500 px-2.5 py-1 font-mono text-sm font-black text-zinc-950 shadow-sm sm:text-base">
+                    {step}
+                  </span>
+                </div>
+              ))}
+            </div>
+
+            {activeCheckoutRoutes.length > 1 && (
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-500/20 pt-1.5 text-[11px] text-zinc-300">
+                <span className="font-bold text-zinc-400">Alternativ:</span>
+                {activeCheckoutRoutes.slice(1).map((route, rIdx) => (
+                  <span key={`alt-co-${rIdx}`} className="font-mono font-bold text-emerald-200/90">
+                    {route.join(' → ')}
+                  </span>
+                ))}
+              </div>
+            )}
+          </div>
+        )}
       </div>
     );
   }

@@ -66,7 +66,7 @@ rules_version = '2';
 //       - around_the_clock: { includeBull: bool }
 //   - status: string (required, mutable via valid transitions, 'lobby' | 'playing' | 'finished')
 //       - create: 'lobby' | 'playing'
-//       - update: same status, lobby->playing, playing->finished, finished->playing (undo after win)
+//       - update: same status, lobby->playing, lobby->finished (close/abort), playing->finished, finished->playing (undo after win)
 //   - current_turn_player_id: string (1..64 chars) | null (required, mutable)
 //   - winner_id: string (1..64 chars) | null (required, mutable; must be null unless status == 'finished')
 //   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
@@ -308,6 +308,7 @@ service cloud.firestore {
     function isValidMatchStatusTransition(prevStatus, nextStatus) {
       return prevStatus == nextStatus ||
              (prevStatus == 'lobby' && nextStatus == 'playing') ||
+             (prevStatus == 'lobby' && nextStatus == 'finished') ||
              (prevStatus == 'playing' && nextStatus == 'finished') ||
              (prevStatus == 'finished' && nextStatus == 'playing');
     }

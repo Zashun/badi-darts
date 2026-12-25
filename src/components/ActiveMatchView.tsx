@@ -5,6 +5,8 @@ import {
   Check,
   Copy,
   Eye,
+  FlagOff,
+  Play,
   RotateCcw,
   Share2,
   Trophy,
@@ -35,8 +37,17 @@ export function ActiveMatchView({
   onOpenHistory,
   onRematch,
 }: ActiveMatchViewProps) {
-  const { match, matchState, matchPlayers, lastAnimatedDart, submitDart, submitVisitScore, undoLastThrow } =
-    sync;
+  const {
+    match,
+    matchState,
+    matchPlayers,
+    lastAnimatedDart,
+    submitDart,
+    submitVisitScore,
+    undoLastThrow,
+    abortMatch,
+    resumeMatch,
+  } = sync;
 
   // Open by default on tablets/desktop (>= 768px) and always for Spectators/TV-Board
   const [boardOpen, setBoardOpen] = useState(() => {
@@ -45,6 +56,7 @@ export function ActiveMatchView({
     return false;
   });
   const [showShareModal, setShowShareModal] = useState(false);
+  const [showAbortConfirm, setShowAbortConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hostCanScoreAll, setHostCanScoreAll] = useState(true);
 
@@ -64,7 +76,8 @@ export function ActiveMatchView({
     matchState.currentTurnPlayerId === currentLocalPlayerId ||
     (isHost && hostCanScoreAll);
 
-  const inputDisabled = isSpectator || matchState.isFinished || !isMyTurn;
+  const isAborted = match.status === 'finished' && !matchState.isFinished;
+  const inputDisabled = isSpectator || matchState.isFinished || isAborted || !isMyTurn;
   const activePlayerObj = matchState.players.find(
     (p) => p.player.id === matchState.currentTurnPlayerId
   );
@@ -112,14 +125,27 @@ export function ActiveMatchView({
           )}
         </div>
 
-        <button
-          type="button"
-          onClick={() => setShowShareModal(true)}
-          className="flex min-h-[34px] items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-bold text-zinc-300 hover:bg-zinc-800"
-        >
-          <Share2 className="h-3.5 w-3.5 text-emerald-400" />
-          <span className="font-mono">{match.join_code}</span>
-        </button>
+        <div className="flex items-center gap-1.5">
+          {!isSpectator && !matchState.isFinished && !isAborted && (
+            <button
+              type="button"
+              onClick={() => setShowAbortConfirm(true)}
+              className="flex min-h-[34px] items-center gap-1 rounded-lg border border-rose-500/35 bg-rose-500/10 px-2 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+              title="Match beenden / abbrechen"
+            >
+              <FlagOff className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Beenden</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setShowShareModal(true)}
+            className="flex min-h-[34px] items-center gap-1 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 text-xs font-bold text-zinc-300 hover:bg-zinc-800"
+          >
+            <Share2 className="h-3.5 w-3.5 text-emerald-400" />
+            <span className="font-mono">{match.join_code}</span>
+          </button>
+        </div>
       </div>
 
       {/* Upper half: Scoreboard + Collapsible SVG Dartboard */}
@@ -150,7 +176,7 @@ export function ActiveMatchView({
       </div>
 
       {/* Lower half: Thumb-Zone Keypad */}
-      {!isSpectator && !matchState.isFinished && (
+      {!isSpectator && !matchState.isFinished && !isAborted && (
         <div className="pb-safe shrink-0 border-t border-zinc-800/90 bg-zinc-950/95 px-2.5 pt-2">
           <div className="mx-auto max-w-2xl">
             {!match.is_single_device && !isMyTurn && (
@@ -188,7 +214,7 @@ export function ActiveMatchView({
       )}
 
       {/* Spectator footer */}
-      {isSpectator && !matchState.isFinished && (
+      {isSpectator && !matchState.isFinished && !isAborted && (
         <div className="pb-safe shrink-0 border-t border-zinc-800 bg-zinc-950 px-3 py-2.5 text-center text-xs font-semibold text-zinc-400">
           Zuschauer-Modus (Read-Only) · Live-Update bei jedem Wurf von{' '}
           <strong className="text-emerald-400">{activePlayerObj?.player.name ?? '...'}</strong>
@@ -287,6 +313,73 @@ export function ActiveMatchView({
                   Zur Historie
                 </button>
               </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Aborted Match Overlay */}
+      {isAborted && (
+        <div className="fixed inset-0 z-40 flex items-center justify-center bg-black/80 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-sm space-y-4 rounded-3xl border border-zinc-700 bg-zinc-900 p-5 text-center shadow-2xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-full bg-rose-500/15 text-rose-400 ring-1 ring-rose-500/35">
+              <FlagOff className="h-6 w-6" />
+            </div>
+            <div>
+              <h2 className="text-xl font-black text-white">Match abgebrochen</h2>
+              <p className="mt-1 text-xs text-zinc-400">
+                Dieses Spiel wird in der Historie nicht mehr als Live angezeigt.
+              </p>
+            </div>
+            <div className="grid grid-cols-1 gap-2">
+              {!isSpectator && (
+                <button
+                  type="button"
+                  onClick={resumeMatch}
+                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  Wieder aufnehmen
+                </button>
+              )}
+              <button
+                type="button"
+                onClick={onOpenHistory}
+                className="flex min-h-[48px] w-full items-center justify-center rounded-xl border border-zinc-700 bg-zinc-800 text-sm font-bold text-zinc-100"
+              >
+                Zur Historie
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Confirm Abort Modal */}
+      {showAbortConfirm && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div className="w-full max-w-xs space-y-4 rounded-3xl border border-rose-500/35 bg-zinc-900 p-5 text-center">
+            <h3 className="text-base font-black text-white">Match beenden / abbrechen?</h3>
+            <p className="text-xs leading-relaxed text-zinc-400">
+              Danach wird es in der Historie nicht mehr als <strong className="text-zinc-200">Live</strong> angezeigt. Du kannst es dort bei Bedarf jederzeit wieder aufnehmen.
+            </p>
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => setShowAbortConfirm(false)}
+                className="min-h-[46px] rounded-xl border border-zinc-700 bg-zinc-800 text-xs font-bold text-zinc-200"
+              >
+                Weiter spielen
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  setShowAbortConfirm(false);
+                  await abortMatch();
+                }}
+                className="min-h-[46px] rounded-xl bg-rose-500 text-xs font-black text-white active:scale-[0.97]"
+              >
+                Ja, beenden
+              </button>
             </div>
           </div>
         </div>

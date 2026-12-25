@@ -266,6 +266,99 @@ export function getCheckoutSuggestion(
   return solved ? solved.map((d) => d.label) : null;
 }
 
+const FAVORITE_DOUBLES = [20, 16, 18, 12, 10, 8, 14, 6, 4, 2] as const;
+
+function parseDartLabelScore(label: string): number {
+  if (label === 'BULL') return 50;
+  if (label === '25') return 25;
+  if (label.startsWith('T')) return Number.parseInt(label.slice(1), 10) * 3;
+  if (label.startsWith('D')) return Number.parseInt(label.slice(1), 10) * 2;
+  return Number.parseInt(label, 10);
+}
+
+function isValidFinishLabel(label: string, outMode: X01Settings['outMode']): boolean {
+  if (outMode === 'single') return true;
+  if (outMode === 'master') return label === 'BULL' || label.startsWith('D') || label.startsWith('T');
+  return label === 'BULL' || label.startsWith('D');
+}
+
+/**
+ * Returns up to 3 distinct, mathematically verified checkout routes (primary route first)
+ * including practical Double-Out alternatives (e.g. 82 -> BULL→D16, T14→D20, 2→T20→D10).
+ */
+export function getCheckoutAlternatives(
+  remaining: number,
+  dartsLeft: 1 | 2 | 3,
+  outMode: X01Settings['outMode']
+): string[][] {
+  if (remaining <= 0 || remaining > 170) return [];
+  if (outMode !== 'single' && remaining === 1) return [];
+
+  const routes: string[][] = [];
+  const seen = new Set<string>();
+
+  const tryAdd = (candidate: string[] | null) => {
+    if (!candidate || candidate.length === 0 || candidate.length > dartsLeft) return;
+    const sum = candidate.reduce((acc, label) => acc + parseDartLabelScore(label), 0);
+    if (sum !== remaining) return;
+    if (!isValidFinishLabel(candidate[candidate.length - 1], outMode)) return;
+    const key = candidate.join('-');
+    if (seen.has(key)) return;
+    seen.add(key);
+    routes.push(candidate);
+  };
+
+  tryAdd(getCheckoutSuggestion(remaining, dartsLeft, outMode));
+
+  if (outMode === 'double' && routes.length > 0 && dartsLeft >= 2) {
+    // 1) Alternative 2-dart route avoiding BULL & favoring popular doubles
+    for (const dbl of FAVORITE_DOUBLES) {
+      const rest = remaining - dbl * 2;
+      if (rest <= 0 || rest > 60) continue;
+      if (rest <= 20) {
+        tryAdd([`${rest}`, `D${dbl}`]);
+      } else if (rest % 3 === 0 && rest / 3 <= 20) {
+        tryAdd([`T${rest / 3}`, `D${dbl}`]);
+      }
+      if (routes.length >= 2) break;
+    }
+
+    // 2) Practical 3-dart setup route starting with a single + T20/T19 -> favorite double
+    //    (e.g. 82 -> 2, T20, D10)
+    if (dartsLeft === 3 && routes.length < 3) {
+      const preferredTriples = [20, 19, 18] as const;
+      const preferredFinishDoubles = [20, 16, 10, 8, 12, 18] as const;
+      outer: for (const triple of preferredTriples) {
+        for (const dbl of preferredFinishDoubles) {
+          const singleSetup = remaining - triple * 3 - dbl * 2;
+          if (singleSetup >= 1 && singleSetup <= 20) {
+            tryAdd([`${singleSetup}`, `T${triple}`, `D${dbl}`]);
+            if (routes.length >= 3) break outer;
+          }
+        }
+      }
+    }
+
+    // 3) Fallback alternative 2-dart route if fewer than 3 routes collected
+    if (routes.length < 3) {
+      for (const dbl of FAVORITE_DOUBLES) {
+        const rest = remaining - dbl * 2;
+        if (rest <= 0 || rest > 60) continue;
+        if (rest % 3 === 0 && rest / 3 <= 20) {
+          tryAdd([`T${rest / 3}`, `D${dbl}`]);
+        } else if (rest <= 20) {
+          tryAdd([`${rest}`, `D${dbl}`]);
+        } else if (rest % 2 === 0 && rest / 2 <= 20) {
+          tryAdd([`D${rest / 2}`, `D${dbl}`]);
+        }
+        if (routes.length >= 3) break;
+      }
+    }
+  }
+
+  return routes.slice(0, 3);
+}
+
 const IMPOSSIBLE_3_DART_SCORES = new Set([163, 166, 169, 172, 173, 175, 176, 178, 179]);
 
 export function decomposeNonCheckoutScore(target: number): DartInput[] | null {

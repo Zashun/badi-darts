@@ -120,14 +120,18 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
                       className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
                         isLive
                           ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/30'
-                          : 'bg-zinc-800 text-zinc-400'
+                          : bundle.match.status === 'finished' && !state.winnerId
+                            ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30'
+                            : 'bg-zinc-800 text-zinc-400'
                       }`}
                     >
                       {bundle.match.status === 'lobby'
-                        ? 'Lobby'
+                        ? 'Lobby · Öffnen'
                         : bundle.match.status === 'playing'
-                          ? 'Live'
-                          : 'Beendet'}
+                          ? 'Live · Einsteigen'
+                          : state.winnerId
+                            ? 'Beendet'
+                            : 'Abgebrochen'}
                     </span>
                     <span className="text-[11px] text-zinc-500">{formatDate(bundle.match.created_at)}</span>
                   </div>

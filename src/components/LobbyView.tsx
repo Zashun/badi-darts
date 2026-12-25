@@ -5,6 +5,7 @@ import {
   Check,
   Copy,
   Eye,
+  FlagOff,
   Play,
   Plus,
   Users,
@@ -186,8 +187,50 @@ export function JoinLobbyView({
             Als Zuschauer / TV-Board öffnen
           </button>
 
-          {/* Join as Player */}
-          {foundBundle.match.status !== 'finished' && (
+          {/* Re-join as existing participant when match is already playing */}
+          {foundBundle.match.status === 'playing' && (
+            <div className="space-y-2.5 border-t border-zinc-800 pt-3">
+              <span className="block text-xs font-bold uppercase tracking-wider text-emerald-400">
+                Als Teilnehmer wieder einsteigen
+              </span>
+              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+                {foundBundle.matchPlayers.map((mp) => {
+                  const isMe = mp.player_id === currentLocalPlayerId;
+                  return (
+                    <button
+                      key={`rejoin-${mp.id}`}
+                      type="button"
+                      disabled={loading}
+                      onClick={() => {
+                        unlockSpeech();
+                        onLocalPlayerSelected(mp.player_id);
+                        onJoinedMatch(foundBundle.match.id, false);
+                      }}
+                      className={`flex min-h-[48px] items-center justify-between gap-2 rounded-xl border px-3 text-sm font-bold transition active:scale-[0.98] ${
+                        isMe
+                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                          : 'border-zinc-700 bg-zinc-950 text-zinc-100 hover:border-emerald-500/50'
+                      }`}
+                    >
+                      <span className="flex items-center gap-2 truncate">
+                        <span
+                          className="h-2.5 w-2.5 shrink-0 rounded-full"
+                          style={{ backgroundColor: mp.player?.avatar_color ?? '#10b981' }}
+                        />
+                        <span className="truncate">{mp.player?.name ?? 'Spieler'}</span>
+                      </span>
+                      <span className="shrink-0 text-[10px] font-black uppercase text-emerald-400">
+                        {isMe ? 'Du' : 'Rein'}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
+          {/* Join as new Player (only while in Lobby) */}
+          {foundBundle.match.status === 'lobby' && (
             <div className="space-y-3 border-t border-zinc-800 pt-3">
               <span className="block text-xs font-bold uppercase tracking-wider text-zinc-400">
                 Als Spieler beitreten
@@ -251,6 +294,7 @@ interface WaitingLobbyProps {
   matchPlayers: MatchPlayerRecord[];
   isHost: boolean;
   onStartMatch: () => Promise<void>;
+  onAbortLobby: () => Promise<void>;
   onLeave: () => void;
 }
 
@@ -259,6 +303,7 @@ export function WaitingLobbyView({
   matchPlayers,
   isHost,
   onStartMatch,
+  onAbortLobby,
   onLeave,
 }: WaitingLobbyProps) {
   const [copied, setCopied] = useState(false);
@@ -351,17 +396,27 @@ export function WaitingLobbyView({
       </div>
 
       {isHost ? (
-        <button
-          type="button"
-          onClick={() => {
-            unlockSpeech();
-            onStartMatch();
-          }}
-          className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-lg font-black text-zinc-950 shadow-[0_8px_24px_rgba(16,185,129,0.3)] active:scale-[0.98]"
-        >
-          <Play className="h-5 w-5 fill-current" />
-          Match starten
-        </button>
+        <div className="space-y-2">
+          <button
+            type="button"
+            onClick={() => {
+              unlockSpeech();
+              onStartMatch();
+            }}
+            className="flex min-h-[56px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-500 text-lg font-black text-zinc-950 shadow-[0_8px_24px_rgba(16,185,129,0.3)] active:scale-[0.98]"
+          >
+            <Play className="h-5 w-5 fill-current" />
+            Match starten
+          </button>
+          <button
+            type="button"
+            onClick={onAbortLobby}
+            className="flex min-h-[46px] w-full items-center justify-center gap-1.5 rounded-xl border border-rose-500/35 bg-rose-500/10 text-xs font-bold text-rose-300 hover:bg-rose-500/20"
+          >
+            <FlagOff className="h-4 w-4" />
+            Lobby schließen / abbrechen
+          </button>
+        </div>
       ) : (
         <div className="rounded-xl border border-zinc-800 bg-zinc-900 px-4 py-3 text-center text-sm font-medium text-zinc-400">
           Warte darauf, dass der Host das Match startet...
