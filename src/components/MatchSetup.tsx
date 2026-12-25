@@ -159,7 +159,12 @@ export function MatchSetup({
 
   return (
     <div className="mx-auto max-w-2xl space-y-5 px-3 py-4 pb-24">
-      <div className="text-center">
+      <div className="flex flex-col items-center text-center">
+        <img
+          src="./logo.png"
+          alt="BaDi Darts"
+          className="mb-3 h-20 w-20 rounded-2xl object-cover shadow-[0_0_28px_rgba(16,185,129,0.28)] ring-1 ring-emerald-500/40"
+        />
         <h1 className="text-2xl font-black tracking-tight text-white sm:text-3xl">
           Neues Match starten
         </h1>

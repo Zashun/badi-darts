@@ -1,0 +1,367 @@
+rules_version = '2';
+
+// ===============================================================
+// Assumed Data Model — BaDi Darts PWA
+// ===============================================================
+//
+// Prototype Notice & Access Model:
+// This is a private friends/family dart scoreboard app with NO
+// mandatory login (Firebase Auth is not currently configured).
+// Per explicit user request, match history is publicly readable
+// and clients may create players/matches, join matches, record
+// throws, and mark throws as undone without authentication.
+// Because there is no authenticated identity, ownership/RBAC
+// checks cannot be enforced yet; strict schema, type, size,
+// immutability, parent-existence, and state-transition validation
+// are enforced on every create and update. Deletes are disabled.
+//
+// Collection: players
+// Document ID: {playerId} (UUID string, 1..64 chars)
+// Fields:
+//   - id: string (required, immutable, matches playerId, 1..64 chars)
+//   - name: string (required, immutable, 1..40 chars)
+//   - avatar_color: string (required, immutable, hex #rrggbb)
+//   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
+// Operations: read, create (update & delete disallowed)
+//
+// Collection: matches
+// Document ID: {matchId} (UUID string, 1..64 chars)
+// Fields:
+//   - id: string (required, immutable, matches matchId, 1..64 chars)
+//   - join_code: string (required, immutable, 4..10 uppercase ASCII/digits)
+//   - mode: string (required, immutable, 'x01' | 'cricket' | 'around_the_clock')
+//   - is_single_device: bool (required, immutable)
+//   - settings: map (required, immutable, validated per mode):
+//       - x01: { startScore: 301|501|701, inMode: 'single'|'double',
+//                outMode: 'single'|'double'|'master', legsToWin: 1|2|3|5 }
+//       - cricket: { variant: 'standard'|'cut_throat' }
+//       - around_the_clock: { includeBull: bool }
+//   - status: string (required, mutable via valid transitions, 'lobby' | 'playing' | 'finished')
+//       - create: 'lobby' | 'playing'
+//       - update: same status, lobby->playing, playing->finished, finished->playing (undo after win)
+//   - current_turn_player_id: string (1..64 chars) | null (required, mutable)
+//   - winner_id: string (1..64 chars) | null (required, mutable; must be null unless status == 'finished')
+//   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
+// Operations: read, create, update (only status, current_turn_player_id, winner_id; delete disallowed)
+//
+// Subcollection: matches/{matchId}/match_players
+// Document ID: {matchPlayerId} (UUID string, 1..64 chars)
+// Fields:
+//   - id: string (required, immutable, matches matchPlayerId, 1..64 chars)
+//   - match_id: string (required, immutable, matches matchId, 1..64 chars)
+//   - player_id: string (required, immutable, 1..64 chars)
+//   - turn_order: int (required, immutable, 0..20)
+//   - is_host: bool (required, immutable)
+//   - player: map (required, immutable, { id, name, avatar_color, created_at }, player.id == player_id)
+// Operations: read, create (parent match must exist after batch; update & delete disallowed)
+//
+// Subcollection: matches/{matchId}/throws
+// Document ID: {throwId} (UUID string, 1..64 chars)
+// Fields:
+//   - id: string (required, immutable, matches throwId, 1..64 chars)
+//   - match_id: string (required, immutable, matches matchId, 1..64 chars)
+//   - leg_number: int (required, immutable, 1..99)
+//   - round_number: int (required, immutable, 1..999)
+//   - player_id: string (required, immutable, 1..64 chars)
+//   - dart_index: int (required, immutable, 1 | 2 | 3)
+//   - segment: int (required, immutable, 0..20 or 25)
+//   - multiplier: int (required, immutable, 1 | 2 | 3)
+//   - score_value: int (required, immutable, 0..60, matches segment * multiplier rules)
+//   - is_bust: bool (required, immutable)
+//   - is_undone: bool (required, must be false on create; update only false -> true)
+//   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
+// Operations: read, create (parent match must exist), update (only is_undone false->true; delete disallowed)
+//
+// Supported Client Queries (src/services/repository.ts):
+//   - players: orderBy('name', 'asc')
+//   - matches: getDoc by id, where('join_code', '==', code) limit(1), orderBy('created_at', 'desc') limit(n), onSnapshot
+//   - matches/{matchId}/match_players: orderBy('turn_order', 'asc'), onSnapshot
+//   - matches/{matchId}/throws: orderBy('created_at', 'asc'), onSnapshot
+//
+// ===============================================================
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Note: Authentication is intentionally omitted because this app
+    // currently runs without Firebase Auth (private friends/family
+    // prototype with explicit open access). Re-introduce isAuthenticated()
+    // and ownership checks (match owner / participant UIDs) before
+    // sharing broadly on the public internet.
+
+    // Validate required fields exist on a map
+    function hasRequiredFieldsOn(mapData, fields) {
+      return mapData.keys().hasAll(fields);
+    }
+
+    // Validate a map contains only allowed fields
+    function hasOnlyAllowedFieldsOn(mapData, fields) {
+      return mapData.keys().hasOnly(fields);
+    }
+
+    // Validate exact schema (required + no extraneous fields) on a map
+    function hasExactFields(mapData, fields) {
+      return hasRequiredFieldsOn(mapData, fields) && hasOnlyAllowedFieldsOn(mapData, fields);
+    }
+
+    // Validate document contains only allowed top-level fields
+    function hasOnlyAllowedFields(fields) {
+      return request.resource.data.keys().hasOnly(fields);
+    }
+
+    // Validate immutable fields have not changed on update
+    function areImmutableFieldsUnchanged(fields) {
+      return !request.resource.data.diff(resource.data).affectedKeys().hasAny(fields);
+    }
+
+    // Validate a non-empty bounded string
+    function isBoundedString(val, minLen, maxLen) {
+      return val is string && val.size() >= minLen && val.size() <= maxLen;
+    }
+
+    // Validate a document/entity identifier string (1..64 chars)
+    function isValidId(val) {
+      return isBoundedString(val, 1, 64);
+    }
+
+    // Validate a nullable identifier (null or 1..64 char string)
+    function isValidNullableId(val) {
+      return val == null || isValidId(val);
+    }
+
+    // Validate hex color string (#rrggbb, case-insensitive)
+    function isValidHexColor(color) {
+      return color is string &&
+             color.size() == 7 &&
+             color.matches("^#[0-9a-fA-F]{6}$");
+    }
+
+    // Validate join code format (4..10 uppercase ASCII letters/digits)
+    function isValidJoinCode(code) {
+      return code is string &&
+             code.size() >= 4 &&
+             code.size() <= 10 &&
+             code.matches("^[A-Z0-9]{4,10}$");
+    }
+
+    // Validate ISO 8601 date-time string format (<= 40 chars).
+    // NOTE: Validates format only, not logical calendar validity (e.g., Feb 31).
+    // Consider migrating created_at to Firestore Timestamp when refactoring.
+    function isValidDateString(dateStr) {
+      return dateStr is string &&
+             dateStr.size() >= 19 &&
+             dateStr.size() <= 40 &&
+             dateStr.matches("^\\d{4}-\\d{2}-\\d{2}T\\d{2}:\\d{2}:\\d{2}(\\.\\d{1,9})?(Z|[+-]\\d{2}:\\d{2})?$");
+    }
+
+    // ===============================================================
+    // Domain Validators (used in both create and update)
+    // ===============================================================
+
+    // Shared validator for a Player object (top-level or embedded in match_players)
+    function isValidPlayerData(data, expectedId) {
+      return data is map &&
+             hasExactFields(data, ['id', 'name', 'avatar_color', 'created_at']) &&
+             isValidId(data.id) &&
+             data.id == expectedId &&
+             isBoundedString(data.name, 1, 40) &&
+             isValidHexColor(data.avatar_color) &&
+             isValidDateString(data.created_at);
+    }
+
+    function isValidPlayer(data, playerId) {
+      return hasOnlyAllowedFields(['id', 'name', 'avatar_color', 'created_at']) &&
+             isValidPlayerData(data, playerId);
+    }
+
+    // Validate mode-specific MatchSettings map
+    function isValidMatchSettings(mode, settings) {
+      return settings is map &&
+             settings.size() >= 1 &&
+             settings.size() <= 4 &&
+             (
+               (mode == 'x01' &&
+                 hasExactFields(settings, ['startScore', 'inMode', 'outMode', 'legsToWin']) &&
+                 settings.startScore is int &&
+                 settings.startScore in [301, 501, 701] &&
+                 settings.inMode in ['single', 'double'] &&
+                 settings.outMode in ['single', 'double', 'master'] &&
+                 settings.legsToWin is int &&
+                 settings.legsToWin in [1, 2, 3, 5]) ||
+               (mode == 'cricket' &&
+                 hasExactFields(settings, ['variant']) &&
+                 settings.variant in ['standard', 'cut_throat']) ||
+               (mode == 'around_the_clock' &&
+                 hasExactFields(settings, ['includeBull']) &&
+                 settings.includeBull is bool)
+             );
+    }
+
+    function isValidMatch(data, matchId) {
+      let allowedFields = [
+        'id',
+        'join_code',
+        'mode',
+        'is_single_device',
+        'settings',
+        'status',
+        'current_turn_player_id',
+        'winner_id',
+        'created_at'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             isValidId(data.id) &&
+             data.id == matchId &&
+             isValidJoinCode(data.join_code) &&
+             data.mode in ['x01', 'cricket', 'around_the_clock'] &&
+             data.is_single_device is bool &&
+             isValidMatchSettings(data.mode, data.settings) &&
+             data.status in ['lobby', 'playing', 'finished'] &&
+             isValidNullableId(data.current_turn_player_id) &&
+             isValidNullableId(data.winner_id) &&
+             (data.status == 'finished' || data.winner_id == null) &&
+             isValidDateString(data.created_at);
+    }
+
+    function isValidMatchStatusTransition(prevStatus, nextStatus) {
+      return prevStatus == nextStatus ||
+             (prevStatus == 'lobby' && nextStatus == 'playing') ||
+             (prevStatus == 'playing' && nextStatus == 'finished') ||
+             (prevStatus == 'finished' && nextStatus == 'playing');
+    }
+
+    function isValidMatchPlayer(data, matchId, matchPlayerId) {
+      let allowedFields = ['id', 'match_id', 'player_id', 'turn_order', 'is_host', 'player'];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             isValidId(data.id) &&
+             data.id == matchPlayerId &&
+             isValidId(data.match_id) &&
+             data.match_id == matchId &&
+             isValidId(data.player_id) &&
+             data.turn_order is int &&
+             data.turn_order >= 0 &&
+             data.turn_order <= 20 &&
+             data.is_host is bool &&
+             isValidPlayerData(data.player, data.player_id);
+    }
+
+    function isValidDartScore(segment, multiplier, scoreValue) {
+      return segment is int &&
+             multiplier is int &&
+             scoreValue is int &&
+             scoreValue >= 0 &&
+             scoreValue <= 60 &&
+             (
+               (segment == 0 && multiplier == 1 && scoreValue == 0) ||
+               (segment == 25 && multiplier in [1, 2] && scoreValue == segment * multiplier) ||
+               (segment >= 1 && segment <= 20 && multiplier in [1, 2, 3] && scoreValue == segment * multiplier)
+             );
+    }
+
+    function isValidThrow(data, matchId, throwId) {
+      let allowedFields = [
+        'id',
+        'match_id',
+        'leg_number',
+        'round_number',
+        'player_id',
+        'dart_index',
+        'segment',
+        'multiplier',
+        'score_value',
+        'is_bust',
+        'is_undone',
+        'created_at'
+      ];
+      return hasOnlyAllowedFields(allowedFields) &&
+             hasExactFields(data, allowedFields) &&
+             isValidId(data.id) &&
+             data.id == throwId &&
+             isValidId(data.match_id) &&
+             data.match_id == matchId &&
+             data.leg_number is int &&
+             data.leg_number >= 1 &&
+             data.leg_number <= 99 &&
+             data.round_number is int &&
+             data.round_number >= 1 &&
+             data.round_number <= 999 &&
+             isValidId(data.player_id) &&
+             data.dart_index is int &&
+             data.dart_index in [1, 2, 3] &&
+             isValidDartScore(data.segment, data.multiplier, data.score_value) &&
+             data.is_bust is bool &&
+             data.is_undone is bool &&
+             isValidDateString(data.created_at);
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Players registry (no PII; display name & avatar color only)
+    match /players/{playerId} {
+      allow read: if true;
+      allow create: if isValidPlayer(request.resource.data, playerId);
+      allow update: if false;
+      allow delete: if false;
+    }
+
+    // Matches (publicly readable scoreboard & history; strictly validated writes)
+    match /matches/{matchId} {
+      allow read: if true;
+      allow create: if isValidMatch(request.resource.data, matchId) &&
+                       request.resource.data.status in ['lobby', 'playing'] &&
+                       request.resource.data.winner_id == null;
+      allow update: if isValidMatch(request.resource.data, matchId) &&
+                       request.resource.data.diff(resource.data).affectedKeys()
+                         .hasOnly(['status', 'current_turn_player_id', 'winner_id']) &&
+                       areImmutableFieldsUnchanged([
+                         'id',
+                         'join_code',
+                         'mode',
+                         'is_single_device',
+                         'settings',
+                         'created_at'
+                       ]) &&
+                       isValidMatchStatusTransition(
+                         resource.data.status,
+                         request.resource.data.status
+                       );
+      allow delete: if false;
+
+      // Match participants (existsAfter supports batched match + players creation)
+      match /match_players/{matchPlayerId} {
+        allow read: if true;
+        allow create: if isValidMatchPlayer(request.resource.data, matchId, matchPlayerId) &&
+                         existsAfter(/databases/$(database)/documents/matches/$(matchId));
+        allow update: if false;
+        allow delete: if false;
+      }
+
+      // Throw log (append-only; undo flips is_undone strictly from false -> true)
+      match /throws/{throwId} {
+        allow read: if true;
+        allow create: if isValidThrow(request.resource.data, matchId, throwId) &&
+                         request.resource.data.is_undone == false &&
+                         exists(/databases/$(database)/documents/matches/$(matchId));
+        allow update: if isValidThrow(request.resource.data, matchId, throwId) &&
+                         request.resource.data.diff(resource.data).affectedKeys()
+                           .hasOnly(['is_undone']) &&
+                         resource.data.is_undone == false &&
+                         request.resource.data.is_undone == true;
+        allow delete: if false;
+      }
+    }
+
+    // Default deny for all other paths
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

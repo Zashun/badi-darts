@@ -1,5 +1,5 @@
 import { History, Play, Users, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
-import { isSupabaseConfigured } from '../services/supabase';
+import { isFirebaseConfigured } from '../services/firebase';
 
 export type AppTab = 'play' | 'join' | 'history';
 
@@ -20,7 +20,7 @@ export function Header({
   compact = false,
   realtimeStatus,
 }: HeaderProps) {
-  const isLive = isSupabaseConfigured && realtimeStatus === 'SUBSCRIBED';
+  const isLive = isFirebaseConfigured && realtimeStatus === 'SUBSCRIBED';
 
   return (
     <header className="pt-safe sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur-md">
@@ -30,28 +30,26 @@ export function Header({
           onClick={() => onTabChange('play')}
           className="flex items-center gap-2 text-left focus:outline-none"
         >
-          <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-emerald-500/15 ring-1 ring-emerald-500/40">
-            <svg viewBox="0 0 32 32" className="h-5 w-5" aria-hidden="true">
-              <circle cx="16" cy="16" r="13" fill="#18181b" stroke="#10b981" strokeWidth="2.5" />
-              <circle cx="16" cy="16" r="7" fill="none" stroke="#f43f5e" strokeWidth="2.5" />
-              <circle cx="16" cy="16" r="2.8" fill="#10b981" />
-            </svg>
-          </span>
+          <img
+            src="./logo.png"
+            alt="BaDi Darts Logo"
+            className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-emerald-500/40"
+          />
           <div className="leading-tight">
             <span className="block text-sm font-black tracking-tight text-zinc-50 sm:text-base">
               BaDi Darts
             </span>
             {!compact && (
               <span className="hidden items-center gap-1 text-[10px] font-medium text-zinc-400 sm:flex">
-                {isSupabaseConfigured ? (
+                {isFirebaseConfigured ? (
                   <>
                     <Wifi className={`h-2.5 w-2.5 ${isLive ? 'text-emerald-400' : 'text-zinc-500'}`} />
-                    {isLive ? 'Live-Sync aktiv' : 'Supabase verbunden'}
+                    {isLive ? 'Firebase Live' : 'Firestore verbunden'}
                   </>
                 ) : (
                   <>
                     <WifiOff className="h-2.5 w-2.5 text-amber-400" />
-                    Lokaler Modus (ohne Supabase)
+                    Lokaler Modus (ohne Firebase)
                   </>
                 )}
               </span>
@@ -106,18 +104,18 @@ export function Header({
               className={`flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${
                 isLive
                   ? 'bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30'
-                  : isSupabaseConfigured
+                  : isFirebaseConfigured
                     ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
                     : 'bg-zinc-800 text-zinc-400 ring-1 ring-zinc-700'
               }`}
-              title={isSupabaseConfigured ? `Realtime: ${realtimeStatus}` : 'Lokal gespeichert'}
+              title={isFirebaseConfigured ? `Firestore: ${realtimeStatus}` : 'Lokal gespeichert'}
             >
               <span
                 className={`h-1.5 w-1.5 rounded-full ${
-                  isLive ? 'bg-emerald-400 animate-pulse' : isSupabaseConfigured ? 'bg-amber-400' : 'bg-zinc-500'
+                  isLive ? 'bg-emerald-400 animate-pulse' : isFirebaseConfigured ? 'bg-amber-400' : 'bg-zinc-500'
                 }`}
               />
-              {isLive ? 'Live' : isSupabaseConfigured ? 'Sync' : 'Lokal'}
+              {isLive ? 'Live' : isFirebaseConfigured ? 'Sync' : 'Lokal'}
             </span>
           )}
           <button

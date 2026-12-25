@@ -1,4 +1,18 @@
-import { supabase, isSupabaseConfigured } from './supabase';
+import {
+  collection,
+  doc,
+  getDoc,
+  getDocs,
+  limit as fsLimit,
+  onSnapshot,
+  orderBy,
+  query,
+  setDoc,
+  updateDoc,
+  where,
+  writeBatch,
+} from 'firebase/firestore';
+import { db, isFirebaseConfigured } from './firebase';
 import type {
   GameMode,
   MatchBundle,
@@ -37,9 +51,9 @@ function readLocalDb(): LocalDatabase {
   return { players: [], matches: [], match_players: [], throws: [] };
 }
 
-function writeLocalDb(db: LocalDatabase): void {
+function writeLocalDb(localDb: LocalDatabase): void {
   try {
-    window.localStorage.setItem(LOCAL_STORE_KEY, JSON.stringify(db));
+    window.localStorage.setItem(LOCAL_STORE_KEY, JSON.stringify(localDb));
   } catch {
     // Ignore quota errors
   }
@@ -55,17 +69,13 @@ export function generateJoinCode(): string {
 }
 
 export async function listPlayers(): Promise<Player[]> {
-  if (!supabase) {
+  if (!db) {
     return readLocalDb().players.sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  const { data, error } = await supabase
-    .from('players')
-    .select('id, name, avatar_color, created_at')
-    .order('name', { ascending: true });
-
-  if (error) throw new Error(`Spieler laden fehlgeschlagen: ${error.message}`);
-  return (data ?? []) as Player[];
+  const q = query(collection(db, 'players'), orderBy('name', 'asc'));
+  const snap = await getDocs(q);
+  return snap.docs.map((d) => d.data() as Player);
 }
 
 export async function createPlayer(name: string, avatarColor: string): Promise<Player> {
@@ -79,25 +89,15 @@ export async function createPlayer(name: string, avatarColor: string): Promise<P
     created_at: new Date().toISOString(),
   };
 
-  if (!supabase) {
-    const db = readLocalDb();
-    db.players.push(newPlayer);
-    writeLocalDb(db);
+  if (!db) {
+    const localDb = readLocalDb();
+    localDb.players.push(newPlayer);
+    writeLocalDb(localDb);
     return newPlayer;
   }
 
-  const { data, error } = await supabase
-    .from('players')
-    .insert({
-      id: newPlayer.id,
-      name: newPlayer.name,
-      avatar_color: newPlayer.avatar_color,
-    })
-    .select('id, name, avatar_color, created_at')
-    .single();
-
-  if (error) throw new Error(`Spieler anlegen fehlgeschlagen: ${error.message}`);
-  return data as Player;
+  await setDoc(doc(db, 'players', newPlayer.id), newPlayer);
+  return newPlayer;
 }
 
 export interface CreateMatchInput {
@@ -138,97 +138,62 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
     player: p,
   }));
 
-  if (!supabase) {
-    const db = readLocalDb();
-    db.matches.unshift(match);
-    db.match_players.push(
+  if (!db) {
+    const localDb = readLocalDb();
+    localDb.matches.unshift(match);
+    localDb.match_players.push(
       ...matchPlayers.map(({ player: _p, ...rest }) => rest)
     );
-    writeLocalDb(db);
+    writeLocalDb(localDb);
     return { match, matchPlayers, throws: [] };
   }
 
-  const { error: matchError } = await supabase.from('matches').insert({
-    id: match.id,
-    join_code: match.join_code,
-    mode: match.mode,
-    is_single_device: match.is_single_device,
-    settings: match.settings,
-    status: match.status,
-    current_turn_player_id: match.current_turn_player_id,
-    winner_id: null,
-  });
-
-  if (matchError) {
-    throw new Error(`Match erstellen fehlgeschlagen: ${matchError.message}`);
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'matches', match.id), match);
+  for (const mp of matchPlayers) {
+    batch.set(doc(db, 'matches', match.id, 'match_players', mp.id), mp);
   }
-
-  const { error: mpError } = await supabase.from('match_players').insert(
-    matchPlayers.map((mp) => ({
-      id: mp.id,
-      match_id: mp.match_id,
-      player_id: mp.player_id,
-      turn_order: mp.turn_order,
-      is_host: mp.is_host,
-    }))
-  );
-
-  if (mpError) {
-    throw new Error(`Spieler zuordnen fehlgeschlagen: ${mpError.message}`);
-  }
+  await batch.commit();
 
   return { match, matchPlayers, throws: [] };
 }
 
 export async function getMatchBundle(matchId: string): Promise<MatchBundle | null> {
-  if (!supabase) {
-    const db = readLocalDb();
-    const match = db.matches.find((m) => m.id === matchId);
+  if (!db) {
+    const localDb = readLocalDb();
+    const match = localDb.matches.find((m) => m.id === matchId);
     if (!match) return null;
-    const pMap = new Map(db.players.map((p) => [p.id, p]));
-    const matchPlayers = db.match_players
+    const pMap = new Map(localDb.players.map((p) => [p.id, p]));
+    const matchPlayers = localDb.match_players
       .filter((mp) => mp.match_id === matchId)
       .sort((a, b) => a.turn_order - b.turn_order)
       .map((mp) => ({ ...mp, player: pMap.get(mp.player_id) }));
-    const throws = db.throws.filter((t) => t.match_id === matchId);
+    const throws = localDb.throws.filter((t) => t.match_id === matchId);
     return { match, matchPlayers, throws };
   }
 
-  const [matchRes, mpRes, throwsRes] = await Promise.all([
-    supabase.from('matches').select('*').eq('id', matchId).maybeSingle(),
-    supabase
-      .from('match_players')
-      .select('id, match_id, player_id, turn_order, is_host, players(id, name, avatar_color, created_at)')
-      .eq('match_id', matchId)
-      .order('turn_order', { ascending: true }),
-    supabase
-      .from('throws')
-      .select('*')
-      .eq('match_id', matchId)
-      .order('created_at', { ascending: true }),
+  const [matchSnap, mpSnap, throwsSnap] = await Promise.all([
+    getDoc(doc(db, 'matches', matchId)),
+    getDocs(
+      query(
+        collection(db, 'matches', matchId, 'match_players'),
+        orderBy('turn_order', 'asc')
+      )
+    ),
+    getDocs(
+      query(
+        collection(db, 'matches', matchId, 'throws'),
+        orderBy('created_at', 'asc')
+      )
+    ),
   ]);
 
-  if (matchRes.error) throw new Error(matchRes.error.message);
-  if (!matchRes.data) return null;
-  if (mpRes.error) throw new Error(mpRes.error.message);
-  if (throwsRes.error) throw new Error(throwsRes.error.message);
-
-  const matchPlayers: MatchPlayerRecord[] = (mpRes.data ?? []).map((row) => {
-    const playerData = Array.isArray(row.players) ? row.players[0] : row.players;
-    return {
-      id: row.id as string,
-      match_id: row.match_id as string,
-      player_id: row.player_id as string,
-      turn_order: row.turn_order as number,
-      is_host: row.is_host as boolean,
-      player: playerData as Player | undefined,
-    };
-  });
+  if (!matchSnap.exists()) return null;
 
   return {
-    match: matchRes.data as MatchRecord,
-    matchPlayers,
-    throws: (throwsRes.data ?? []) as ThrowRecord[],
+    match: matchSnap.data() as MatchRecord,
+    matchPlayers: mpSnap.docs.map((d) => d.data() as MatchPlayerRecord),
+    throws: throwsSnap.docs.map((d) => d.data() as ThrowRecord),
   };
 }
 
@@ -236,22 +201,21 @@ export async function getMatchByJoinCode(joinCode: string): Promise<MatchBundle 
   const normalized = joinCode.trim().toUpperCase();
   if (!normalized) return null;
 
-  if (!supabase) {
-    const db = readLocalDb();
-    const match = db.matches.find((m) => m.join_code.toUpperCase() === normalized);
+  if (!db) {
+    const localDb = readLocalDb();
+    const match = localDb.matches.find((m) => m.join_code.toUpperCase() === normalized);
     if (!match) return null;
     return getMatchBundle(match.id);
   }
 
-  const { data, error } = await supabase
-    .from('matches')
-    .select('id')
-    .eq('join_code', normalized)
-    .maybeSingle();
-
-  if (error) throw new Error(`Lobby-Suche fehlgeschlagen: ${error.message}`);
-  if (!data) return null;
-  return getMatchBundle(data.id as string);
+  const q = query(
+    collection(db, 'matches'),
+    where('join_code', '==', normalized),
+    fsLimit(1)
+  );
+  const snap = await getDocs(q);
+  if (snap.empty) return null;
+  return getMatchBundle(snap.docs[0].id);
 }
 
 export async function joinMatchAsPlayer(
@@ -278,23 +242,15 @@ export async function joinMatchAsPlayer(
     player,
   };
 
-  if (!supabase) {
-    const db = readLocalDb();
+  if (!db) {
+    const localDb = readLocalDb();
     const { player: _p, ...raw } = record;
-    db.match_players.push(raw);
-    writeLocalDb(db);
+    localDb.match_players.push(raw);
+    writeLocalDb(localDb);
     return record;
   }
 
-  const { error } = await supabase.from('match_players').insert({
-    id: record.id,
-    match_id: record.match_id,
-    player_id: record.player_id,
-    turn_order: record.turn_order,
-    is_host: false,
-  });
-
-  if (error) throw new Error(`Beitreten fehlgeschlagen: ${error.message}`);
+  await setDoc(doc(db, 'matches', matchId, 'match_players', record.id), record);
   return record;
 }
 
@@ -302,135 +258,112 @@ export async function updateMatchStatus(
   matchId: string,
   updates: Partial<Pick<MatchRecord, 'status' | 'current_turn_player_id' | 'winner_id'>>
 ): Promise<void> {
-  if (!supabase) {
-    const db = readLocalDb();
-    const idx = db.matches.findIndex((m) => m.id === matchId);
+  if (!db) {
+    const localDb = readLocalDb();
+    const idx = localDb.matches.findIndex((m) => m.id === matchId);
     if (idx !== -1) {
-      db.matches[idx] = { ...db.matches[idx], ...updates };
-      writeLocalDb(db);
+      localDb.matches[idx] = { ...localDb.matches[idx], ...updates };
+      writeLocalDb(localDb);
     }
     return;
   }
 
-  const { error } = await supabase.from('matches').update(updates).eq('id', matchId);
-  if (error) throw new Error(`Match-Update fehlgeschlagen: ${error.message}`);
+  await updateDoc(doc(db, 'matches', matchId), updates);
 }
 
 export async function insertThrows(rows: ThrowRecord[]): Promise<void> {
   if (rows.length === 0) return;
 
-  if (!supabase) {
-    const db = readLocalDb();
+  if (!db) {
+    const localDb = readLocalDb();
     for (const r of rows) {
-      if (!db.throws.some((t) => t.id === r.id)) db.throws.push(r);
+      if (!localDb.throws.some((t) => t.id === r.id)) localDb.throws.push(r);
     }
-    writeLocalDb(db);
+    writeLocalDb(localDb);
     return;
   }
 
-  const { error } = await supabase.from('throws').insert(rows);
-  if (error) throw new Error(`Wurf speichern fehlgeschlagen: ${error.message}`);
+  const batch = writeBatch(db);
+  for (const r of rows) {
+    batch.set(doc(db, 'matches', r.match_id, 'throws', r.id), r);
+  }
+  await batch.commit();
 }
 
-export async function markThrowUndone(throwId: string): Promise<void> {
-  if (!supabase) {
-    const db = readLocalDb();
-    const idx = db.throws.findIndex((t) => t.id === throwId);
+export async function markThrowUndone(matchId: string, throwId: string): Promise<void> {
+  if (!db) {
+    const localDb = readLocalDb();
+    const idx = localDb.throws.findIndex((t) => t.id === throwId);
     if (idx !== -1) {
-      db.throws[idx] = { ...db.throws[idx], is_undone: true };
-      writeLocalDb(db);
+      localDb.throws[idx] = { ...localDb.throws[idx], is_undone: true };
+      writeLocalDb(localDb);
     }
     return;
   }
 
-  const { error } = await supabase
-    .from('throws')
-    .update({ is_undone: true })
-    .eq('id', throwId);
-
-  if (error) throw new Error(`Undo fehlgeschlagen: ${error.message}`);
+  await updateDoc(doc(db, 'matches', matchId, 'throws', throwId), {
+    is_undone: true,
+  });
 }
 
-export async function listMatchHistory(limit = 40): Promise<MatchBundle[]> {
-  if (!supabase) {
-    const db = readLocalDb();
-    const pMap = new Map(db.players.map((p) => [p.id, p]));
-    return db.matches
-      .slice(0, limit)
+export async function listMatchHistory(maxItems = 40): Promise<MatchBundle[]> {
+  if (!db) {
+    const localDb = readLocalDb();
+    const pMap = new Map(localDb.players.map((p) => [p.id, p]));
+    return localDb.matches
+      .slice(0, maxItems)
       .sort((a, b) => new Date(b.created_at).getTime() - new Date(a.created_at).getTime())
       .map((match) => ({
         match,
-        matchPlayers: db.match_players
+        matchPlayers: localDb.match_players
           .filter((mp) => mp.match_id === match.id)
           .sort((a, b) => a.turn_order - b.turn_order)
           .map((mp) => ({ ...mp, player: pMap.get(mp.player_id) })),
-        throws: db.throws.filter((t) => t.match_id === match.id),
+        throws: localDb.throws.filter((t) => t.match_id === match.id),
       }));
   }
 
-  const { data: matchesData, error: mErr } = await supabase
-    .from('matches')
-    .select('*')
-    .order('created_at', { ascending: false })
-    .limit(limit);
-
-  if (mErr) throw new Error(`Historie laden fehlgeschlagen: ${mErr.message}`);
-  const matches = (matchesData ?? []) as MatchRecord[];
+  const matchesSnap = await getDocs(
+    query(collection(db, 'matches'), orderBy('created_at', 'desc'), fsLimit(maxItems))
+  );
+  const matches = matchesSnap.docs.map((d) => d.data() as MatchRecord);
   if (matches.length === 0) return [];
 
-  const matchIds = matches.map((m) => m.id);
+  const firestore = db;
+  const bundles = await Promise.all(
+    matches.map(async (match) => {
+      const [mpSnap, throwsSnap] = await Promise.all([
+        getDocs(
+          query(
+            collection(firestore, 'matches', match.id, 'match_players'),
+            orderBy('turn_order', 'asc')
+          )
+        ),
+        getDocs(
+          query(
+            collection(firestore, 'matches', match.id, 'throws'),
+            orderBy('created_at', 'asc')
+          )
+        ),
+      ]);
 
-  const [mpRes, tRes] = await Promise.all([
-    supabase
-      .from('match_players')
-      .select('id, match_id, player_id, turn_order, is_host, players(id, name, avatar_color, created_at)')
-      .in('match_id', matchIds)
-      .order('turn_order', { ascending: true }),
-    supabase
-      .from('throws')
-      .select('*')
-      .in('match_id', matchIds)
-      .eq('is_undone', false)
-      .order('created_at', { ascending: true }),
-  ]);
+      return {
+        match,
+        matchPlayers: mpSnap.docs.map((d) => d.data() as MatchPlayerRecord),
+        throws: throwsSnap.docs
+          .map((d) => d.data() as ThrowRecord)
+          .filter((t) => !t.is_undone),
+      };
+    })
+  );
 
-  if (mpRes.error) throw new Error(mpRes.error.message);
-  if (tRes.error) throw new Error(tRes.error.message);
-
-  const mpByMatch = new Map<string, MatchPlayerRecord[]>();
-  for (const row of mpRes.data ?? []) {
-    const playerData = Array.isArray(row.players) ? row.players[0] : row.players;
-    const rec: MatchPlayerRecord = {
-      id: row.id as string,
-      match_id: row.match_id as string,
-      player_id: row.player_id as string,
-      turn_order: row.turn_order as number,
-      is_host: row.is_host as boolean,
-      player: playerData as Player | undefined,
-    };
-    const arr = mpByMatch.get(rec.match_id) ?? [];
-    arr.push(rec);
-    mpByMatch.set(rec.match_id, arr);
-  }
-
-  const throwsByMatch = new Map<string, ThrowRecord[]>();
-  for (const t of (tRes.data ?? []) as ThrowRecord[]) {
-    const arr = throwsByMatch.get(t.match_id) ?? [];
-    arr.push(t);
-    throwsByMatch.set(t.match_id, arr);
-  }
-
-  return matches.map((match) => ({
-    match,
-    matchPlayers: mpByMatch.get(match.id) ?? [],
-    throws: throwsByMatch.get(match.id) ?? [],
-  }));
+  return bundles;
 }
 
 export interface MatchRealtimeCallbacks {
   onMatchChange: (record: MatchRecord) => void;
-  onMatchPlayersChange: () => void;
-  onThrowInsert: (record: ThrowRecord) => void;
+  onMatchPlayersChange: (players: MatchPlayerRecord[]) => void;
+  onThrowInsert: (record: ThrowRecord, isInitial: boolean) => void;
   onThrowUpdate: (record: ThrowRecord) => void;
   onStatusChange?: (status: string) => void;
 }
@@ -439,72 +372,65 @@ export function subscribeToMatch(
   matchId: string,
   callbacks: MatchRealtimeCallbacks
 ): () => void {
-  if (!supabase || !isSupabaseConfigured) {
+  if (!db || !isFirebaseConfigured) {
     callbacks.onStatusChange?.('LOCAL');
     return () => {};
   }
 
-  const channel = supabase
-    .channel(`badi-match-${matchId}`)
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'matches',
-        filter: `id=eq.${matchId}`,
-      },
-      (payload) => {
-        if (payload.new && typeof payload.new === 'object' && 'id' in payload.new) {
-          callbacks.onMatchChange(payload.new as MatchRecord);
+  let initialThrowsLoaded = false;
+
+  const unsubMatch = onSnapshot(
+    doc(db, 'matches', matchId),
+    (snapshot) => {
+      if (snapshot.exists()) {
+        callbacks.onMatchChange(snapshot.data() as MatchRecord);
+      }
+      callbacks.onStatusChange?.('SUBSCRIBED');
+    },
+    () => {
+      callbacks.onStatusChange?.('ERROR');
+    }
+  );
+
+  const unsubPlayers = onSnapshot(
+    query(
+      collection(db, 'matches', matchId, 'match_players'),
+      orderBy('turn_order', 'asc')
+    ),
+    (snapshot) => {
+      const players = snapshot.docs.map((d) => d.data() as MatchPlayerRecord);
+      callbacks.onMatchPlayersChange(players);
+    },
+    () => {
+      callbacks.onStatusChange?.('ERROR');
+    }
+  );
+
+  const unsubThrows = onSnapshot(
+    query(
+      collection(db, 'matches', matchId, 'throws'),
+      orderBy('created_at', 'asc')
+    ),
+    (snapshot) => {
+      const isInitial = !initialThrowsLoaded;
+      for (const change of snapshot.docChanges()) {
+        const record = change.doc.data() as ThrowRecord;
+        if (change.type === 'added') {
+          callbacks.onThrowInsert(record, isInitial);
+        } else if (change.type === 'modified') {
+          callbacks.onThrowUpdate(record);
         }
       }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: '*',
-        schema: 'public',
-        table: 'match_players',
-        filter: `match_id=eq.${matchId}`,
-      },
-      () => {
-        callbacks.onMatchPlayersChange();
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: 'INSERT',
-        schema: 'public',
-        table: 'throws',
-        filter: `match_id=eq.${matchId}`,
-      },
-      (payload) => {
-        if (payload.new && typeof payload.new === 'object' && 'id' in payload.new) {
-          callbacks.onThrowInsert(payload.new as ThrowRecord);
-        }
-      }
-    )
-    .on(
-      'postgres_changes',
-      {
-        event: 'UPDATE',
-        schema: 'public',
-        table: 'throws',
-        filter: `match_id=eq.${matchId}`,
-      },
-      (payload) => {
-        if (payload.new && typeof payload.new === 'object' && 'id' in payload.new) {
-          callbacks.onThrowUpdate(payload.new as ThrowRecord);
-        }
-      }
-    )
-    .subscribe((status) => {
-      callbacks.onStatusChange?.(status);
-    });
+      initialThrowsLoaded = true;
+    },
+    () => {
+      callbacks.onStatusChange?.('ERROR');
+    }
+  );
 
   return () => {
-    supabase?.removeChannel(channel);
+    unsubMatch();
+    unsubPlayers();
+    unsubThrows();
   };
 }

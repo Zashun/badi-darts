@@ -1,5 +1,5 @@
-const CACHE_NAME = 'badi-darts-v1';
-const APP_SHELL = ['./', './index.html', './manifest.json', './icon.svg'];
+const CACHE_NAME = 'badi-darts-v2';
+const APP_SHELL = ['./', './index.html', './manifest.json', './logo.png', './icon-192.png'];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

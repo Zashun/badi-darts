@@ -10,7 +10,7 @@
     "test": "vitest run"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.49.1",
+    "firebase": "^13.5.1",
     "framer-motion": "^12.4.7",
     "lucide-react": "^0.475.0",
     "qrcode.react": "^4.2.0",

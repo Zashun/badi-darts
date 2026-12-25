@@ -109,14 +109,20 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
       onMatchChange: (updated) => {
         setMatch(updated);
       },
-      onMatchPlayersChange: () => {
-        loadBundle(matchId, false);
+      onMatchPlayersChange: (players) => {
+        setMatchPlayers(players);
       },
-      onThrowInsert: (incoming) => {
+      onThrowInsert: (incoming, isInitial) => {
         setThrows((prev) => {
           if (prev.some((t) => t.id === incoming.id)) return prev;
           return [...prev, incoming];
         });
+
+        // Do not replay voice/haptics/flight animations for historical throws on initial subscribe
+        if (isInitial) {
+          localHandledThrowIdsRef.current.add(incoming.id);
+          return;
+        }
 
         if (localHandledThrowIdsRef.current.has(incoming.id)) {
           return;
@@ -384,7 +390,7 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
 
     try {
       setIsSyncingAction(true);
-      await markThrowUndone(lastThrow.id);
+      await markThrowUndone(matchId, lastThrow.id);
       await updateMatchStatus(matchId, nextMatchUpdates);
       return {};
     } catch (err) {
