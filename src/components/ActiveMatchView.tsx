@@ -9,12 +9,15 @@ import {
   Play,
   RotateCcw,
   Share2,
+  Sun,
   Trophy,
   Undo2,
   X,
 } from 'lucide-react';
 import { formatMatchModeLabel } from '../game/engine';
 import type { UseMatchSyncResult } from '../hooks/useMatchSync';
+import { useWakeLock } from '../hooks/useWakeLock';
+import { getCurrentDeviceUid } from '../services/access';
 import { unlockSpeech } from '../services/speech';
 import { Dartboard } from './Dartboard';
 import { Keypad } from './Keypad';
@@ -22,7 +25,6 @@ import { Scoreboard } from './Scoreboard';
 
 interface ActiveMatchViewProps {
   sync: UseMatchSyncResult;
-  currentLocalPlayerId: string | null;
   isSpectator: boolean;
   onExit: () => void;
   onOpenHistory: () => void;
@@ -31,7 +33,6 @@ interface ActiveMatchViewProps {
 
 export function ActiveMatchView({
   sync,
-  currentLocalPlayerId,
   isSpectator,
   onExit,
   onOpenHistory,
@@ -60,6 +61,9 @@ export function ActiveMatchView({
   const [copied, setCopied] = useState(false);
   const [hostCanScoreAll, setHostCanScoreAll] = useState(true);
 
+  const isAbortedEarly = Boolean(match && matchState && match.status === 'finished' && !matchState.isFinished);
+  const wakeLock = useWakeLock(Boolean(match && matchState && !matchState.isFinished && !isAbortedEarly));
+
   if (!match || !matchState) {
     return (
       <div className="flex min-h-[60vh] items-center justify-center p-6 text-zinc-400">
@@ -68,16 +72,28 @@ export function ActiveMatchView({
     );
   }
 
-  const isHost = matchPlayers.some(
-    (mp) => mp.player_id === currentLocalPlayerId && mp.is_host
+  const deviceUid = getCurrentDeviceUid();
+  const isHostDevice = Boolean(match.host_device_uid && match.host_device_uid === deviceUid);
+  const myOwnedPlayerIds = new Set(
+    matchPlayers
+      .filter((mp) => mp.device_uid && mp.device_uid === deviceUid)
+      .map((mp) => mp.player_id)
   );
-  const isMyTurn =
-    match.is_single_device ||
-    matchState.currentTurnPlayerId === currentLocalPlayerId ||
-    (isHost && hostCanScoreAll);
+  const isParticipantDevice =
+    isHostDevice ||
+    myOwnedPlayerIds.size > 0 ||
+    Boolean(match.participant_device_uids?.includes(deviceUid));
+
+  const effectiveSpectator = isSpectator || !isParticipantDevice;
+
+  const isMyTurn = match.is_single_device
+    ? isHostDevice
+    : (matchState.currentTurnPlayerId !== null &&
+        myOwnedPlayerIds.has(matchState.currentTurnPlayerId)) ||
+      (isHostDevice && hostCanScoreAll);
 
   const isAborted = match.status === 'finished' && !matchState.isFinished;
-  const inputDisabled = isSpectator || matchState.isFinished || isAborted || !isMyTurn;
+  const inputDisabled = effectiveSpectator || matchState.isFinished || isAborted || !isMyTurn;
   const activePlayerObj = matchState.players.find(
     (p) => p.player.id === matchState.currentTurnPlayerId
   );
@@ -117,16 +133,24 @@ export function ActiveMatchView({
           <span className="rounded bg-zinc-800 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-400">
             R{matchState.currentRound}
           </span>
-          {isSpectator && (
+          {effectiveSpectator && (
             <span className="flex items-center gap-1 rounded bg-sky-500/20 px-1.5 py-0.5 text-[10px] font-bold text-sky-300">
               <Eye className="h-3 w-3" />
               TV
             </span>
           )}
+          {wakeLock.isActive && (
+            <span
+              className="flex items-center text-amber-300/80"
+              title="Bildschirm bleibt wach"
+            >
+              <Sun className="h-3.5 w-3.5" />
+            </span>
+          )}
         </div>
 
         <div className="flex items-center gap-1.5">
-          {!isSpectator && !matchState.isFinished && !isAborted && (
+          {!effectiveSpectator && !matchState.isFinished && !isAborted && (
             <button
               type="button"
               onClick={() => setShowAbortConfirm(true)}
@@ -154,7 +178,7 @@ export function ActiveMatchView({
           <div className="w-full md:flex-1">
             <Scoreboard matchState={matchState} />
           </div>
-          <div className={`w-full shrink-0 ${isSpectator ? 'md:w-[400px]' : 'md:w-[320px]'}`}>
+          <div className={`w-full shrink-0 ${effectiveSpectator ? 'md:w-[400px]' : 'md:w-[320px]'}`}>
             <Dartboard
               isOpen={boardOpen}
               onToggleOpen={() => setBoardOpen((o) => !o)}
@@ -166,7 +190,7 @@ export function ActiveMatchView({
                 submitDart(seg, mult);
               }}
               maxWidthClass={
-                isSpectator
+                effectiveSpectator
                   ? 'max-w-[340px] sm:max-w-[400px]'
                   : 'max-w-[230px] sm:max-w-[290px] md:max-w-[320px]'
               }
@@ -176,7 +200,7 @@ export function ActiveMatchView({
       </div>
 
       {/* Lower half: Thumb-Zone Keypad */}
-      {!isSpectator && !matchState.isFinished && !isAborted && (
+      {!effectiveSpectator && !matchState.isFinished && !isAborted && (
         <div className="pb-safe shrink-0 border-t border-zinc-800/90 bg-zinc-950/95 px-2.5 pt-2">
           <div className="mx-auto max-w-2xl">
             {!match.is_single_device && !isMyTurn && (
@@ -184,7 +208,7 @@ export function ActiveMatchView({
                 <span className="font-semibold text-zinc-300">
                   Am Zug: <strong className="text-emerald-400">{activePlayerObj?.player.name}</strong>
                 </span>
-                {isHost && (
+                {isHostDevice && (
                   <button
                     type="button"
                     onClick={() => setHostCanScoreAll(true)}
@@ -214,7 +238,7 @@ export function ActiveMatchView({
       )}
 
       {/* Spectator footer */}
-      {isSpectator && !matchState.isFinished && !isAborted && (
+      {effectiveSpectator && !matchState.isFinished && !isAborted && (
         <div className="pb-safe shrink-0 border-t border-zinc-800 bg-zinc-950 px-3 py-2.5 text-center text-xs font-semibold text-zinc-400">
           Zuschauer-Modus (Read-Only) · Live-Update bei jedem Wurf von{' '}
           <strong className="text-emerald-400">{activePlayerObj?.player.name ?? '...'}</strong>
@@ -282,7 +306,7 @@ export function ActiveMatchView({
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              {!isSpectator && (
+              {!effectiveSpectator && (
                 <button
                   type="button"
                   onClick={onRematch}
@@ -293,7 +317,7 @@ export function ActiveMatchView({
                 </button>
               )}
               <div className="grid grid-cols-2 gap-2">
-                {!isSpectator && (
+                {!effectiveSpectator && (
                   <button
                     type="button"
                     onClick={undoLastThrow}
@@ -307,7 +331,7 @@ export function ActiveMatchView({
                   type="button"
                   onClick={onOpenHistory}
                   className={`flex min-h-[48px] items-center justify-center rounded-xl border border-zinc-700 bg-zinc-800 text-xs font-bold text-zinc-100 ${
-                    isSpectator ? 'col-span-2' : ''
+                    effectiveSpectator ? 'col-span-2' : ''
                   }`}
                 >
                   Zur Historie
@@ -332,7 +356,7 @@ export function ActiveMatchView({
               </p>
             </div>
             <div className="grid grid-cols-1 gap-2">
-              {!isSpectator && (
+              {!effectiveSpectator && (
                 <button
                   type="button"
                   onClick={resumeMatch}

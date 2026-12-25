@@ -12,6 +12,8 @@ import {
 } from 'lucide-react';
 import { AVATAR_COLORS } from '../game/constants';
 import { formatMatchModeLabel } from '../game/engine';
+import { useWakeLock } from '../hooks/useWakeLock';
+import { getCurrentDeviceUid } from '../services/access';
 import {
   createPlayer,
   getMatchByJoinCode,
@@ -187,47 +189,48 @@ export function JoinLobbyView({
             Als Zuschauer / TV-Board öffnen
           </button>
 
-          {/* Re-join as existing participant when match is already playing */}
-          {foundBundle.match.status === 'playing' && (
-            <div className="space-y-2.5 border-t border-zinc-800 pt-3">
-              <span className="block text-xs font-bold uppercase tracking-wider text-emerald-400">
-                Als Teilnehmer wieder einsteigen
-              </span>
-              <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-                {foundBundle.matchPlayers.map((mp) => {
-                  const isMe = mp.player_id === currentLocalPlayerId;
-                  return (
-                    <button
-                      key={`rejoin-${mp.id}`}
-                      type="button"
-                      disabled={loading}
-                      onClick={() => {
-                        unlockSpeech();
-                        onLocalPlayerSelected(mp.player_id);
-                        onJoinedMatch(foundBundle.match.id, false);
-                      }}
-                      className={`flex min-h-[48px] items-center justify-between gap-2 rounded-xl border px-3 text-sm font-bold transition active:scale-[0.98] ${
-                        isMe
-                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                          : 'border-zinc-700 bg-zinc-950 text-zinc-100 hover:border-emerald-500/50'
-                      }`}
-                    >
-                      <span className="flex items-center gap-2 truncate">
-                        <span
-                          className="h-2.5 w-2.5 shrink-0 rounded-full"
-                          style={{ backgroundColor: mp.player?.avatar_color ?? '#10b981' }}
-                        />
-                        <span className="truncate">{mp.player?.name ?? 'Spieler'}</span>
-                      </span>
-                      <span className="shrink-0 text-[10px] font-black uppercase text-emerald-400">
-                        {isMe ? 'Du' : 'Rein'}
-                      </span>
-                    </button>
-                  );
-                })}
+          {/* Re-join ONLY if this device is already a participant/host of the running match */}
+          {foundBundle.match.status === 'playing' && (() => {
+            const deviceUid = getCurrentDeviceUid();
+            const isHostDevice = Boolean(
+              foundBundle.match.host_device_uid &&
+                foundBundle.match.host_device_uid === deviceUid
+            );
+            const myPlayers = foundBundle.matchPlayers.filter(
+              (mp) => mp.device_uid && mp.device_uid === deviceUid
+            );
+            const canRejoin =
+              isHostDevice ||
+              myPlayers.length > 0 ||
+              Boolean(foundBundle.match.participant_device_uids?.includes(deviceUid));
+
+            if (!canRejoin) {
+              return (
+                <p className="border-t border-zinc-800 pt-3 text-center text-xs text-zinc-400">
+                  Dieses Match läuft bereits auf anderen Geräten – du kannst oben im Zuschauer-/TV-Modus live mitverfolgen.
+                </p>
+              );
+            }
+
+            const label = myPlayers[0]?.player?.name;
+            return (
+              <div className="space-y-2 border-t border-zinc-800 pt-3">
+                <button
+                  type="button"
+                  disabled={loading}
+                  onClick={() => {
+                    unlockSpeech();
+                    if (myPlayers[0]) onLocalPlayerSelected(myPlayers[0].player_id);
+                    onJoinedMatch(foundBundle.match.id, false);
+                  }}
+                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
+                >
+                  <Play className="h-4 w-4 fill-current" />
+                  {label ? `Als ${label} weiterspielen` : 'Wieder als Teilnehmer einsteigen'}
+                </button>
               </div>
-            </div>
-          )}
+            );
+          })()}
 
           {/* Join as new Player (only while in Lobby) */}
           {foundBundle.match.status === 'lobby' && (
@@ -306,6 +309,7 @@ export function WaitingLobbyView({
   onAbortLobby,
   onLeave,
 }: WaitingLobbyProps) {
+  useWakeLock(true);
   const [copied, setCopied] = useState(false);
 
   const shareUrl =

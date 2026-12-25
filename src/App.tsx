@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ActiveMatchView } from './components/ActiveMatchView';
 import { Header, type AppTab } from './components/Header';
@@ -8,12 +8,64 @@ import { MatchDetailView } from './components/MatchDetailView';
 import { MatchSetup } from './components/MatchSetup';
 import { PinGate } from './components/PinGate';
 import { useMatchSync } from './hooks/useMatchSync';
-import { checkDeviceAccess, type DeviceAccessState } from './services/access';
+import {
+  checkDeviceAccess,
+  getCurrentDeviceUid,
+  type DeviceAccessState,
+} from './services/access';
 import { registerPwaAutoUpdate } from './services/pwa';
+import { getMatchBundle } from './services/repository';
 import { isSpeechMuted, setSpeechMuted, unlockSpeech } from './services/speech';
 import type { MatchBundle } from './types/darts';
 
 const LOCAL_PLAYER_KEY = 'badi_darts_local_player_id';
+const ACTIVE_SESSION_KEY = 'badi_darts_active_session_v1';
+const SESSION_MAX_AGE_MS = 12 * 60 * 60 * 1000;
+
+interface SavedSession {
+  matchId: string;
+  isSpectator: boolean;
+  savedAt: number;
+}
+
+function saveActiveSession(matchId: string, isSpectator: boolean): void {
+  try {
+    const payload: SavedSession = { matchId, isSpectator, savedAt: Date.now() };
+    window.localStorage.setItem(ACTIVE_SESSION_KEY, JSON.stringify(payload));
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function clearActiveSession(): void {
+  try {
+    window.localStorage.removeItem(ACTIVE_SESSION_KEY);
+  } catch {
+    // Ignore storage errors
+  }
+}
+
+function loadActiveSession(): SavedSession | null {
+  try {
+    const raw = window.localStorage.getItem(ACTIVE_SESSION_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Partial<SavedSession>;
+    if (
+      typeof parsed.matchId === 'string' &&
+      typeof parsed.savedAt === 'number' &&
+      Date.now() - parsed.savedAt < SESSION_MAX_AGE_MS
+    ) {
+      return {
+        matchId: parsed.matchId,
+        isSpectator: Boolean(parsed.isSpectator),
+        savedAt: parsed.savedAt,
+      };
+    }
+  } catch {
+    // Ignore parse errors
+  }
+  return null;
+}
 
 export function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('play');
@@ -32,7 +84,31 @@ export function App() {
   const [joinCodeParam, setJoinCodeParam] = useState('');
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
   const [accessState, setAccessState] = useState<'checking' | DeviceAccessState>('checking');
+  const [exitHintVisible, setExitHintVisible] = useState(false);
 
+  const matchSync = useMatchSync(activeMatchId);
+
+  const matchActiveRef = useRef(false);
+  const activeTabRef = useRef<AppTab>('play');
+  const selectedBundleRef = useRef<MatchBundle | null>(null);
+  const exitGuardArmedRef = useRef(false);
+  const exitTimerRef = useRef<number | null>(null);
+  const restoredSessionRef = useRef(false);
+
+  useEffect(() => {
+    matchActiveRef.current = Boolean(activeMatchId);
+    activeTabRef.current = activeTab;
+    selectedBundleRef.current = selectedHistoryBundle;
+  }, [activeMatchId, activeTab, selectedHistoryBundle]);
+
+  // Clear persisted session automatically if active match finishes
+  useEffect(() => {
+    if (matchSync.match?.status === 'finished') {
+      clearActiveSession();
+    }
+  }, [matchSync.match?.status]);
+
+  // Check Club-PIN / Anonymous Auth access on mount
   useEffect(() => {
     let active = true;
     checkDeviceAccess().then((state) => {
@@ -43,19 +119,13 @@ export function App() {
     };
   }, []);
 
-  const matchActiveRef = useRef(false);
-  useEffect(() => {
-    matchActiveRef.current = Boolean(activeMatchId);
-  }, [activeMatchId]);
-
+  // Register PWA auto-update
   useEffect(() => {
     return registerPwaAutoUpdate({
       isMatchActive: () => matchActiveRef.current,
       onUpdateReady: (apply) => setApplyUpdate(() => apply),
     });
   }, []);
-
-  const matchSync = useMatchSync(activeMatchId);
 
   // Handle deep-link ?join=XXXXXX
   useEffect(() => {
@@ -65,6 +135,95 @@ export function App() {
       setJoinCodeParam(join.toUpperCase());
       setActiveTab('join');
     }
+  }, []);
+
+  // Auto-resume active match/lobby if PWA was closed and reopened
+  useEffect(() => {
+    if (restoredSessionRef.current) return;
+    if (accessState !== 'approved' && accessState !== 'local') return;
+
+    const params = new URLSearchParams(window.location.search);
+    if (params.get('join')) {
+      restoredSessionRef.current = true;
+      return;
+    }
+
+    const saved = loadActiveSession();
+    restoredSessionRef.current = true;
+    if (!saved) return;
+
+    getMatchBundle(saved.matchId)
+      .then((bundle) => {
+        if (!bundle || bundle.match.status === 'finished') {
+          clearActiveSession();
+          return;
+        }
+        const deviceUid = getCurrentDeviceUid();
+        const canPlay =
+          bundle.match.host_device_uid === deviceUid ||
+          bundle.matchPlayers.some((mp) => mp.device_uid === deviceUid) ||
+          Boolean(bundle.match.participant_device_uids?.includes(deviceUid));
+
+        setIsSpectator(saved.isSpectator || !canPlay);
+        setActiveMatchId(bundle.match.id);
+        window.history.pushState({ badiView: 'match' }, '');
+      })
+      .catch(() => {
+        clearActiveSession();
+      });
+  }, [accessState]);
+
+  // Double-back-to-exit & back-to-home navigation guard for mobile PWAs
+  useEffect(() => {
+    // Push an initial guard state so the first Back press on Home is intercepted
+    window.history.replaceState({ badiGuard: 'root' }, '');
+    window.history.pushState({ badiGuard: 'home' }, '');
+
+    const onPopState = () => {
+      // 1. If viewing a Match Detail in History -> go back to History list
+      if (selectedBundleRef.current) {
+        setSelectedHistoryBundle(null);
+        window.history.pushState({ badiGuard: 'sub' }, '');
+        return;
+      }
+
+      // 2. If inside a Match/Lobby or on Join/History tab -> navigate to Startseite ("Spielen")
+      if (matchActiveRef.current || activeTabRef.current !== 'play') {
+        setActiveMatchId(null);
+        setIsSpectator(false);
+        setSelectedHistoryBundle(null);
+        setActiveTab('play');
+        window.history.pushState({ badiGuard: 'home' }, '');
+        return;
+      }
+
+      // 3. Already on Startseite ("Spielen") -> require double-back within 2.5s to close app
+      if (!exitGuardArmedRef.current) {
+        exitGuardArmedRef.current = true;
+        setExitHintVisible(true);
+        if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+        exitTimerRef.current = window.setTimeout(() => {
+          exitGuardArmedRef.current = false;
+          setExitHintVisible(false);
+          // Re-arm guard if user did not press back a second time
+          window.history.pushState({ badiGuard: 'home' }, '');
+        }, 2500);
+      }
+      // If exitGuardArmedRef.current is already true, do NOT pushState -> browser closes PWA
+    };
+
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      if (exitTimerRef.current) window.clearTimeout(exitTimerRef.current);
+    };
+  }, []);
+
+  const openMatch = useCallback((matchId: string, spectator: boolean) => {
+    setIsSpectator(spectator);
+    setActiveMatchId(matchId);
+    saveActiveSession(matchId, spectator);
+    window.history.pushState({ badiGuard: 'match' }, '');
   }, []);
 
   const handleSelectLocalPlayer = (id: string) => {
@@ -84,6 +243,7 @@ export function App() {
   };
 
   const handleExitMatch = () => {
+    clearActiveSession();
     setActiveMatchId(null);
     setIsSpectator(false);
     setSelectedHistoryBundle(null);
@@ -91,10 +251,14 @@ export function App() {
   };
 
   const handleTabChange = (tab: AppTab) => {
+    if (activeMatchId) clearActiveSession();
     setActiveMatchId(null);
     setIsSpectator(false);
     setSelectedHistoryBundle(null);
     setActiveTab(tab);
+    if (tab !== 'play') {
+      window.history.pushState({ badiGuard: tab }, '');
+    }
   };
 
   const inLobbyWaiting =
@@ -105,8 +269,9 @@ export function App() {
 
   const inActiveMatch = activeMatchId && !inLobbyWaiting;
 
-  const isHost = matchSync.matchPlayers.some(
-    (mp) => mp.player_id === localPlayerId && mp.is_host
+  const deviceUid = getCurrentDeviceUid();
+  const isHost = Boolean(
+    matchSync.match?.host_device_uid && matchSync.match.host_device_uid === deviceUid
   );
 
   if (accessState === 'checking') {
@@ -141,6 +306,13 @@ export function App() {
           </button>
         </div>
       )}
+
+      {exitHintVisible && (
+        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-zinc-700 bg-zinc-900/95 px-4 py-2 text-xs font-bold text-zinc-100 shadow-2xl backdrop-blur-md">
+          Nochmals Zurück drücken zum Schließen
+        </div>
+      )}
+
       <Header
         activeTab={activeTab}
         onTabChange={handleTabChange}
@@ -159,6 +331,7 @@ export function App() {
             onStartMatch={matchSync.startLobbyMatch}
             onAbortLobby={async () => {
               await matchSync.abortMatch();
+              clearActiveSession();
               setActiveMatchId(null);
               setIsSpectator(false);
               setActiveTab('history');
@@ -168,15 +341,16 @@ export function App() {
         ) : inActiveMatch ? (
           <ActiveMatchView
             sync={matchSync}
-            currentLocalPlayerId={localPlayerId}
             isSpectator={isSpectator}
             onExit={handleExitMatch}
             onOpenHistory={() => {
+              clearActiveSession();
               setActiveMatchId(null);
               setIsSpectator(false);
               setActiveTab('history');
             }}
             onRematch={() => {
+              clearActiveSession();
               setActiveMatchId(null);
               setIsSpectator(false);
               setActiveTab('play');
@@ -186,20 +360,14 @@ export function App() {
           <MatchSetup
             currentLocalPlayerId={localPlayerId}
             onLocalPlayerSelected={handleSelectLocalPlayer}
-            onMatchCreated={(bundle) => {
-              setIsSpectator(false);
-              setActiveMatchId(bundle.match.id);
-            }}
+            onMatchCreated={(bundle) => openMatch(bundle.match.id, false)}
           />
         ) : activeTab === 'join' ? (
           <JoinLobbyView
             initialCode={joinCodeParam}
             currentLocalPlayerId={localPlayerId}
             onLocalPlayerSelected={handleSelectLocalPlayer}
-            onJoinedMatch={(id, spectator) => {
-              setIsSpectator(spectator);
-              setActiveMatchId(id);
-            }}
+            onJoinedMatch={(id, spectator) => openMatch(id, spectator)}
           />
         ) : selectedHistoryBundle ? (
           <MatchDetailView
@@ -209,8 +377,7 @@ export function App() {
             onBack={() => setSelectedHistoryBundle(null)}
             onOpenLive={(id, spectator) => {
               setSelectedHistoryBundle(null);
-              setIsSpectator(spectator);
-              setActiveMatchId(id);
+              openMatch(id, spectator);
             }}
             onMatchUpdated={(updated) => {
               setSelectedHistoryBundle((prev) =>
@@ -219,7 +386,12 @@ export function App() {
             }}
           />
         ) : (
-          <HistoryView onSelectMatch={setSelectedHistoryBundle} />
+          <HistoryView
+            onSelectMatch={(bundle) => {
+              setSelectedHistoryBundle(bundle);
+              window.history.pushState({ badiGuard: 'detail' }, '');
+            }}
+          />
         )}
       </main>
     </div>

@@ -3,8 +3,26 @@ import { doc, getDoc, serverTimestamp, setDoc, Timestamp } from 'firebase/firest
 import { auth, db, isFirebaseConfigured } from './firebase';
 
 const PIN_PEPPER = 'badi-darts-v1:';
+const LOCAL_DEVICE_UID_KEY = 'badi_darts_local_device_uid';
 
 export type DeviceAccessState = 'local' | 'approved' | 'locked';
+
+export function getCurrentDeviceUid(): string {
+  if (isFirebaseConfigured && auth?.currentUser?.uid) {
+    return auth.currentUser.uid;
+  }
+  if (typeof window === 'undefined') return 'local-device';
+  try {
+    let localUid = window.localStorage.getItem(LOCAL_DEVICE_UID_KEY);
+    if (!localUid) {
+      localUid = `local-${crypto.randomUUID()}`;
+      window.localStorage.setItem(LOCAL_DEVICE_UID_KEY, localUid);
+    }
+    return localUid;
+  } catch {
+    return 'local-device';
+  }
+}
 
 export async function hashClubPin(pin: string): Promise<string> {
   const normalized = pin.trim();

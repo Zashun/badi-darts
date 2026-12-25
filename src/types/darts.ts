@@ -24,6 +24,7 @@ export interface Player {
   name: string;
   avatar_color: string;
   created_at: string;
+  owner_device_uid?: string;
 }
 
 export interface MatchRecord {
@@ -36,6 +37,8 @@ export interface MatchRecord {
   current_turn_player_id: string | null;
   winner_id: string | null;
   created_at: string;
+  host_device_uid?: string;
+  participant_device_uids?: string[];
 }
 
 export interface MatchPlayerRecord {
@@ -44,6 +47,7 @@ export interface MatchPlayerRecord {
   player_id: string;
   turn_order: number;
   is_host: boolean;
+  device_uid?: string;
   player?: Player;
 }
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { ArrowLeft, Eye, FlagOff, Play, Trophy } from 'lucide-react';
 import { formatDartLabel } from '../game/constants';
 import { computeMatchState, formatMatchModeLabel } from '../game/engine';
+import { getCurrentDeviceUid } from '../services/access';
 import { updateMatchStatus } from '../services/repository';
 import { unlockSpeech } from '../services/speech';
 import type { MatchBundle, MatchRecord } from '../types/darts';
@@ -31,9 +32,21 @@ export function MatchDetailView({
   const isOngoing = bundle.match.status === 'playing' || bundle.match.status === 'lobby';
   const isAborted = bundle.match.status === 'finished' && !state.winnerId;
 
-  const myParticipant = bundle.matchPlayers.find(
-    (mp) => mp.player_id === currentLocalPlayerId
+  const deviceUid = getCurrentDeviceUid();
+  const isHostDevice = Boolean(
+    bundle.match.host_device_uid && bundle.match.host_device_uid === deviceUid
   );
+  const myDeviceParticipants = bundle.matchPlayers.filter(
+    (mp) => mp.device_uid && mp.device_uid === deviceUid
+  );
+  const canParticipate =
+    isHostDevice ||
+    myDeviceParticipants.length > 0 ||
+    Boolean(bundle.match.participant_device_uids?.includes(deviceUid));
+
+  const myParticipant =
+    myDeviceParticipants.find((mp) => mp.player_id === currentLocalPlayerId) ??
+    myDeviceParticipants[0];
 
   const handleAbort = async () => {
     setBusy(true);
@@ -110,77 +123,36 @@ export function MatchDetailView({
         </div>
       )}
 
-      {/* Re-join / Abort controls for ongoing or aborted matches */}
-      {isOngoing && (
+      {/* Re-join / Abort controls ONLY for authorized host/participant devices */}
+      {isOngoing && canParticipate && (
         <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-zinc-900 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="block text-[11px] font-black uppercase tracking-wider text-amber-300">
-                {bundle.match.status === 'lobby' ? 'Offene Lobby' : 'Match läuft (Live)'}
+                {bundle.match.status === 'lobby' ? 'Offene Lobby (Dein Gerät)' : 'Dein laufendes Match'}
               </span>
               <span className="text-sm font-bold text-zinc-200">
-                Weiterspielen, wieder einsteigen oder sauber beenden
+                Weiterspielen oder sauber beenden
               </span>
             </div>
           </div>
 
-          {bundle.match.is_single_device ? (
-            <button
-              type="button"
-              onClick={() => {
-                unlockSpeech();
-                onOpenLive(bundle.match.id, false);
-              }}
-              className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
-            >
-              <Play className="h-4 w-4 fill-current" />
-              Weiterspielen
-            </button>
-          ) : (
-            <div className="space-y-2">
-              {myParticipant && (
-                <button
-                  type="button"
-                  onClick={() => {
-                    unlockSpeech();
-                    onOpenLive(bundle.match.id, false);
-                  }}
-                  className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
-                >
-                  <Play className="h-4 w-4 fill-current" />
-                  Als {myParticipant.player?.name ?? 'Teilnehmer'} weiterspielen
-                </button>
-              )}
-
-              <div className="flex flex-wrap gap-1.5">
-                {bundle.matchPlayers.map((mp) => {
-                  const isMe = mp.player_id === currentLocalPlayerId;
-                  return (
-                    <button
-                      key={`detail-rejoin-${mp.id}`}
-                      type="button"
-                      onClick={() => {
-                        unlockSpeech();
-                        onSelectLocalPlayer(mp.player_id);
-                        onOpenLive(bundle.match.id, false);
-                      }}
-                      className={`flex min-h-[40px] items-center gap-1.5 rounded-xl border px-3 text-xs font-bold transition ${
-                        isMe
-                          ? 'border-emerald-400 bg-emerald-500/20 text-emerald-200'
-                          : 'border-zinc-700 bg-zinc-950 text-zinc-200 hover:border-emerald-500/50'
-                      }`}
-                    >
-                      <span
-                        className="h-2.5 w-2.5 rounded-full"
-                        style={{ backgroundColor: mp.player?.avatar_color ?? '#10b981' }}
-                      />
-                      Als {mp.player?.name ?? 'Spieler'} einsteigen
-                    </button>
-                  );
-                })}
-              </div>
-            </div>
-          )}
+          <button
+            type="button"
+            onClick={() => {
+              unlockSpeech();
+              if (myParticipant) onSelectLocalPlayer(myParticipant.player_id);
+              onOpenLive(bundle.match.id, false);
+            }}
+            className="flex min-h-[48px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 text-sm font-black text-zinc-950 active:scale-[0.98]"
+          >
+            <Play className="h-4 w-4 fill-current" />
+            {bundle.match.is_single_device
+              ? 'Weiterspielen'
+              : myParticipant?.player?.name
+                ? `Als ${myParticipant.player.name} weiterspielen`
+                : 'Weiterspielen'}
+          </button>
 
           {!confirmAbort ? (
             <button
@@ -230,15 +202,17 @@ export function MatchDetailView({
               Wird nicht mehr als Live angezeigt.
             </span>
           </div>
-          <button
-            type="button"
-            disabled={busy}
-            onClick={handleResume}
-            className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-zinc-950 disabled:opacity-50"
-          >
-            <Play className="h-3.5 w-3.5 fill-current" />
-            Wieder aufnehmen
-          </button>
+          {canParticipate && (
+            <button
+              type="button"
+              disabled={busy}
+              onClick={handleResume}
+              className="flex min-h-[42px] items-center gap-1.5 rounded-xl bg-emerald-500 px-3.5 text-xs font-black text-zinc-950 disabled:opacity-50"
+            >
+              <Play className="h-3.5 w-3.5 fill-current" />
+              Wieder aufnehmen
+            </button>
+          )}
         </div>
       )}
 

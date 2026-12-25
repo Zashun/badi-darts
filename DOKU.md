@@ -23,7 +23,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `public/logo.png` – Offizielles BaDi-Darts-Logo (256px; PWA-Icons 192px/512px)
 - `src/index.css` – Tailwind v4, `color-scheme: dark`, `touch-action: manipulation`, Safe-Area-Helpers
 - `src/main.tsx` – React-Root
-- `src/App.tsx` – Access-Gate (`PinGate`), Nav (`play`/`join`/`history`), `?join=CODE`, Update-Banner
+- `src/App.tsx` – Access-Gate (`PinGate`), Double-Back-to-Exit Guard, Auto-Resume aktiver Matches, Nav (`play`/`join`/`history`), `?join=CODE`
 - `src/types/darts.ts` – DB-Typen, Match-Settings, `MatchState`, `ThrowEvent`, `VisitGroup`
 - `src/game/constants.ts` – Echte Board-Reihenfolge, SVG-Koordinaten, Dart-Labels, deutsche Speech-Texte
 - `src/game/checkouts.ts` – PDC-Double-Out-Tabelle (2–170), `getCheckoutAlternatives` (bis 3 Routen), Summen-Zerlegung (0–180)
@@ -36,6 +36,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/services/speech.ts` – German Voice-Caller, `unlockSpeech()`, Mute-Persistenz
 - `src/services/haptics.ts` – `triggerHaptic()` für Hit, Bonus, 180, Bust, Checkout, Undo
 - `src/hooks/useMatchSync.ts` – Optimistische Updates, UUID-Deduplizierung, Initial-Load-Guard, Resync
+- `src/hooks/useWakeLock.ts` – Screen Wake Lock (Keep-Alive für aktive Matches, Lobbys & TV-Modus)
 - `src/components/PinGate.tsx` – Mobile-First 6-stelliger Club-PIN-Gate mit Touch-Numpad
 - `src/components/Header.tsx` – `BaDi Darts` Logo & Header, Nav-Tabs, Live/Lokal-Status, Mute-Toggle
 - `src/components/Dartboard.tsx` – Exakte SVG-Scheibe (einklappbar), Framer-Motion-Pfeilflug, Klick-Eingabe
@@ -50,10 +51,10 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 ## Firestore Collections & Anti-Bot-Schutz
 - `_config/access` (Server-only): `pin_hash` (64-Hex SHA-256), `created_at` – Lesen/Update/Delete für Clients verboten; Einmal-`create` nur falls nicht existent.
 - `members/{uid}`: `uid`, `pin_hash`, `created_at`, `last_player_at`, `last_match_at` – Create nur mit passendem `pin_hash`; Updates nur für Rate-Limit-Timestamps.
-- `players/{playerId}`: `id`, `name`, `avatar_color`, `created_at` – nur `isApprovedMember()`, atomar + 2s Cooldown.
-- `matches/{matchId}`: `id`, `join_code`, `mode`, `is_single_device`, `settings`, `status`, `current_turn_player_id`, `winner_id`, `created_at` – nur `isApprovedMember()`, atomar + 5s Cooldown.
-- `matches/{matchId}/match_players/{mpId}`: `id`, `match_id`, `player_id`, `turn_order (0..7)`, `is_host`, `player`.
-- `matches/{matchId}/throws/{throwId}`: `id`, `match_id`, `leg_number (1..15)`, `round_number (1..300)`, `player_id`, `dart_index (1..3)`, `segment (0..20|25)`, `multiplier (1..3)`, `score_value (0..60)`, `is_bust`, `is_undone`, `created_at` – Create nur bei `status == 'playing'`.
+- `players/{playerId}`: `id`, `name`, `avatar_color`, `created_at`, `owner_device_uid` – pro Gerät isoliert (`where owner_device_uid == uid`), 2s Cooldown.
+- `matches/{matchId}`: `id`, `join_code`, `mode`, `is_single_device`, `settings`, `status`, `current_turn_player_id`, `winner_id`, `created_at`, `host_device_uid`, `participant_device_uids[]` – Schreibrechte nur für Host/Teilnehmer-Geräte (Altbestand read-only), 5s Cooldown.
+- `matches/{matchId}/match_players/{mpId}`: `id`, `match_id`, `player_id`, `turn_order (0..7)`, `is_host`, `device_uid`, `player`.
+- `matches/{matchId}/throws/{throwId}`: `id`, `match_id`, `leg_number (1..15)`, `round_number (1..300)`, `player_id`, `dart_index (1..3)`, `segment (0..20|25)`, `multiplier (1..3)`, `score_value (0..60)`, `is_bust`, `is_undone`, `created_at` – nur Host/Teilnehmer-Gerät bei `status == 'playing'`.
 - Realtime: 3 `onSnapshot`-Listener je Match (`matches/{id}`, `match_players`, `throws`); Initial-Load löst keine Animation/Sprache aus.
 
 ## Game-Logic & State

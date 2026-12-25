@@ -1,4 +1,5 @@
 import {
+  arrayUnion,
   collection,
   doc,
   getDoc,
@@ -8,11 +9,11 @@ import {
   orderBy,
   query,
   serverTimestamp,
-  setDoc,
   updateDoc,
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { getCurrentDeviceUid } from './access';
 import { auth, db, isFirebaseConfigured } from './firebase';
 import type {
   GameMode,
@@ -70,24 +71,34 @@ export function generateJoinCode(): string {
 }
 
 export async function listPlayers(): Promise<Player[]> {
+  const deviceUid = getCurrentDeviceUid();
   if (!db) {
-    return readLocalDb().players.sort((a, b) => a.name.localeCompare(b.name));
+    return readLocalDb()
+      .players.filter((p) => !p.owner_device_uid || p.owner_device_uid === deviceUid)
+      .sort((a, b) => a.name.localeCompare(b.name));
   }
 
-  const q = query(collection(db, 'players'), orderBy('name', 'asc'));
+  const uid = auth?.currentUser?.uid;
+  if (!uid) return [];
+
+  const q = query(collection(db, 'players'), where('owner_device_uid', '==', uid));
   const snap = await getDocs(q);
-  return snap.docs.map((d) => d.data() as Player);
+  return snap.docs
+    .map((d) => d.data() as Player)
+    .sort((a, b) => a.name.localeCompare(b.name));
 }
 
 export async function createPlayer(name: string, avatarColor: string): Promise<Player> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('Spielername darf nicht leer sein.');
 
+  const deviceUid = getCurrentDeviceUid();
   const newPlayer: Player = {
     id: crypto.randomUUID(),
     name: trimmed,
     avatar_color: avatarColor,
     created_at: new Date().toISOString(),
+    owner_device_uid: deviceUid,
   };
 
   if (!db) {
@@ -102,12 +113,17 @@ export async function createPlayer(name: string, avatarColor: string): Promise<P
     throw new Error('Gerät ist nicht freigeschaltet. Bitte Club-PIN eingeben.');
   }
 
+  const firebasePlayer: Player = {
+    ...newPlayer,
+    owner_device_uid: uid,
+  };
+
   try {
     const batch = writeBatch(db);
-    batch.set(doc(db, 'players', newPlayer.id), newPlayer);
+    batch.set(doc(db, 'players', firebasePlayer.id), firebasePlayer);
     batch.update(doc(db, 'members', uid), { last_player_at: serverTimestamp() });
     await batch.commit();
-    return newPlayer;
+    return firebasePlayer;
   } catch (err) {
     const code =
       err && typeof err === 'object' && 'code' in err ? String((err as { code: unknown }).code) : '';
@@ -134,6 +150,7 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
   const matchId = crypto.randomUUID();
   const joinCode = generateJoinCode();
   const status: MatchStatus = input.isSingleDevice ? 'playing' : 'lobby';
+  const deviceUid = getCurrentDeviceUid();
 
   const match: MatchRecord = {
     id: matchId,
@@ -145,6 +162,8 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
     current_turn_player_id: input.players[0].id,
     winner_id: null,
     created_at: now,
+    host_device_uid: deviceUid,
+    participant_device_uids: [deviceUid],
   };
 
   const matchPlayers: MatchPlayerRecord[] = input.players.map((p, idx) => ({
@@ -153,7 +172,13 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
     player_id: p.id,
     turn_order: idx,
     is_host: idx === 0,
-    player: p,
+    device_uid: deviceUid,
+    player: {
+      id: p.id,
+      name: p.name,
+      avatar_color: p.avatar_color,
+      created_at: p.created_at,
+    },
   }));
 
   if (!db) {
@@ -257,7 +282,11 @@ export async function joinMatchAsPlayer(
 ): Promise<MatchPlayerRecord> {
   const bundle = await getMatchBundle(matchId);
   if (!bundle) throw new Error('Match wurde nicht gefunden.');
+  if (bundle.match.status !== 'lobby') {
+    throw new Error('Dieses Match läuft bereits. Neue Spieler können nur in der Lobby beitreten.');
+  }
 
+  const deviceUid = getCurrentDeviceUid();
   const existing = bundle.matchPlayers.find((mp) => mp.player_id === player.id);
   if (existing) return existing;
 
@@ -272,19 +301,50 @@ export async function joinMatchAsPlayer(
     player_id: player.id,
     turn_order: nextOrder,
     is_host: false,
-    player,
+    device_uid: deviceUid,
+    player: {
+      id: player.id,
+      name: player.name,
+      avatar_color: player.avatar_color,
+      created_at: player.created_at,
+    },
   };
 
   if (!db) {
     const localDb = readLocalDb();
     const { player: _p, ...raw } = record;
     localDb.match_players.push(raw);
+    const mIdx = localDb.matches.findIndex((m) => m.id === matchId);
+    if (mIdx !== -1) {
+      const existingUids = localDb.matches[mIdx].participant_device_uids ?? [];
+      if (!existingUids.includes(deviceUid)) {
+        localDb.matches[mIdx] = {
+          ...localDb.matches[mIdx],
+          participant_device_uids: [...existingUids, deviceUid],
+        };
+      }
+    }
     writeLocalDb(localDb);
     return record;
   }
 
-  await setDoc(doc(db, 'matches', matchId, 'match_players', record.id), record);
-  return record;
+  const uid = auth?.currentUser?.uid;
+  if (!uid) {
+    throw new Error('Gerät ist nicht freigeschaltet. Bitte Club-PIN eingeben.');
+  }
+
+  const firebaseRecord: MatchPlayerRecord = {
+    ...record,
+    device_uid: uid,
+  };
+
+  const batch = writeBatch(db);
+  batch.set(doc(db, 'matches', matchId, 'match_players', firebaseRecord.id), firebaseRecord);
+  batch.update(doc(db, 'matches', matchId), {
+    participant_device_uids: arrayUnion(uid),
+  });
+  await batch.commit();
+  return firebaseRecord;
 }
 
 export async function updateMatchStatus(
