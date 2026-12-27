@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { Eye, Radio, RefreshCw, X } from 'lucide-react';
 import { ActiveMatchView } from './components/ActiveMatchView';
 import { BottomNav } from './components/BottomNav';
 import { Header, type AppTab } from './components/Header';
@@ -18,8 +18,13 @@ import {
   getCurrentDeviceUid,
   type DeviceAccessState,
 } from './services/access';
+import { showLiveMatchNotification } from './services/notifications';
 import { registerPwaAutoUpdate } from './services/pwa';
-import { getMatchBundle, listMatchHistory } from './services/repository';
+import {
+  getMatchBundle,
+  listMatchHistory,
+  subscribeToNewLiveMatches,
+} from './services/repository';
 import { useAppSettings } from './services/settings';
 import { unlockSpeech } from './services/speech';
 import type { MatchBundle } from './types/darts';
@@ -109,6 +114,12 @@ export function App() {
   const [accessState, setAccessState] = useState<'checking' | DeviceAccessState>('checking');
   const [exitHintVisible, setExitHintVisible] = useState(false);
   const [liveCount, setLiveCount] = useState(0);
+  const [liveAlert, setLiveAlert] = useState<{
+    matchId: string;
+    hostName: string;
+    modeLabel: string;
+  } | null>(null);
+  const liveAlertTimerRef = useRef<number | null>(null);
 
   const matchSync = useMatchSync(activeMatchId);
 
@@ -175,15 +186,47 @@ export function App() {
     });
   }, []);
 
-  // Handle deep-link ?join=XXXXXX
+  // Handle deep-links ?join=XXXXXX and ?watch=<matchId>
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const join = params.get('join');
     if (join) {
       setJoinCodeParam(join.toUpperCase());
       setActiveTab('join');
+      return;
     }
-  }, []);
+    const watch = params.get('watch');
+    if (watch && (accessState === 'approved' || accessState === 'local')) {
+      setIsSpectator(true);
+      setActiveMatchId(watch);
+      // Clean ?watch param from URL so reload behaves cleanly
+      const cleanUrl = `${window.location.origin}${window.location.pathname}`;
+      window.history.replaceState({ badiGuard: 'match' }, '', cleanUrl);
+    }
+  }, [accessState]);
+
+  // Optional live-match notifications ("X spielt grad Modus – jetzt Live zusehen")
+  useEffect(() => {
+    if (!settings.liveNotificationsEnabled) return;
+    if (accessState !== 'approved') return;
+
+    const unsub = subscribeToNewLiveMatches(({ match, hostName }) => {
+      if (matchActiveRef.current) return;
+      const modeLabel = formatMatchModeLabel(match);
+      setLiveCount((c) => c + 1);
+      setLiveAlert({ matchId: match.id, hostName, modeLabel });
+      if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+      liveAlertTimerRef.current = window.setTimeout(() => {
+        setLiveAlert(null);
+      }, 12_000);
+      void showLiveMatchNotification({ matchId: match.id, hostName, modeLabel });
+    });
+
+    return () => {
+      unsub();
+      if (liveAlertTimerRef.current) window.clearTimeout(liveAlertTimerRef.current);
+    };
+  }, [settings.liveNotificationsEnabled, accessState]);
 
   // Auto-resume active match/lobby if PWA was closed and reopened
   useEffect(() => {
@@ -191,7 +234,7 @@ export function App() {
     if (accessState !== 'approved' && accessState !== 'local') return;
 
     const params = new URLSearchParams(window.location.search);
-    if (params.get('join')) {
+    if (params.get('join') || params.get('watch')) {
       restoredSessionRef.current = true;
       return;
     }
@@ -355,6 +398,47 @@ export function App() {
 
   return (
     <div className="glass-backdrop min-h-dvh text-zinc-50">
+      {liveAlert && !inActiveMatch && (
+        <div className="glass-panel fixed left-1/2 top-16 z-50 flex w-[min(94vw,440px)] -translate-x-1/2 items-center justify-between gap-2.5 rounded-2xl border-emerald-400/55 px-3.5 py-2.5 shadow-2xl">
+          <div className="flex min-w-0 items-center gap-2.5">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-500/20 text-emerald-300 ring-1 ring-emerald-400/40">
+              <Radio className="h-4 w-4 animate-pulse" />
+            </span>
+            <div className="min-w-0 text-left">
+              <span className="block truncate text-xs font-black text-white">
+                {liveAlert.hostName} spielt grad {liveAlert.modeLabel}
+              </span>
+              <span className="block text-[11px] text-emerald-300">
+                Jetzt Live zusehen
+              </span>
+            </div>
+          </div>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => {
+                const targetId = liveAlert.matchId;
+                setLiveAlert(null);
+                unlockSpeech();
+                openMatch(targetId, true);
+              }}
+              className="flex min-h-[34px] items-center gap-1 rounded-xl bg-emerald-400 px-2.5 text-[11px] font-black text-zinc-950 active:scale-95"
+            >
+              <Eye className="h-3.5 w-3.5" />
+              Zusehen
+            </button>
+            <button
+              type="button"
+              onClick={() => setLiveAlert(null)}
+              aria-label="Hinweis schließen"
+              className="flex h-8 w-8 items-center justify-center rounded-lg text-zinc-400 hover:bg-white/10 hover:text-white"
+            >
+              <X className="h-4 w-4" />
+            </button>
+          </div>
+        </div>
+      )}
+
       {applyUpdate && (
         <div className="glass-panel fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border-emerald-400/50 px-4 py-2 text-xs font-bold text-emerald-300 shadow-2xl">
           <span>Neue Version verfügbar</span>

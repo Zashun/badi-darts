@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   Bell,
+  BellRing,
   Check,
   CheckCircle2,
   Palette,
@@ -9,6 +10,12 @@ import {
   Sparkles,
   Volume2,
 } from 'lucide-react';
+import {
+  getLiveNotificationPermission,
+  requestLiveNotificationPermission,
+  showLiveMatchNotification,
+  type LiveNotificationPermission,
+} from '../services/notifications';
 import { triggerManualPwaCheck } from '../services/pwa';
 import { useAppSettings, type AppTheme } from '../services/settings';
 import { playSoundEffect } from '../services/sounds';
@@ -44,7 +51,7 @@ function SettingsToggleRow({
         role="switch"
         aria-checked={checked}
         onClick={() => onChange(!checked)}
-        className={`relative h-7 w-12 shrink-0 rounded-full border transition ${
+        className={`relative h-7 w-12 shrink-0 rounded-full border p-0 transition ${
           checked
             ? isArena
               ? 'border-emerald-400 bg-emerald-400'
@@ -53,8 +60,8 @@ function SettingsToggleRow({
         }`}
       >
         <span
-          className={`absolute top-0.5 h-5 w-5 rounded-full bg-white shadow transition-transform ${
-            checked ? 'translate-x-6' : 'translate-x-0.5'
+          className={`pointer-events-none absolute left-0.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-white shadow transition-transform ${
+            checked ? 'translate-x-5' : 'translate-x-0'
           }`}
         />
       </button>
@@ -91,6 +98,33 @@ export function SettingsView() {
   const [updateStatus, setUpdateStatus] = useState<string | null>(null);
   const [checkingUpdate, setCheckingUpdate] = useState(false);
   const [voices, setVoices] = useState<SpeechSynthesisVoice[]>(() => listGermanVoices());
+  const [notifPermission, setNotifPermission] = useState<LiveNotificationPermission>(() =>
+    getLiveNotificationPermission()
+  );
+  const [notifFeedback, setNotifFeedback] = useState<string | null>(null);
+
+  const handleToggleLiveNotifications = async (next: boolean) => {
+    setNotifFeedback(null);
+    if (!next) {
+      updateSettings({ liveNotificationsEnabled: false });
+      return;
+    }
+    const perm = await requestLiveNotificationPermission();
+    setNotifPermission(perm);
+    if (perm === 'granted') {
+      updateSettings({ liveNotificationsEnabled: true });
+      setNotifFeedback('Live-Benachrichtigungen aktiviert.');
+    } else if (perm === 'denied') {
+      updateSettings({ liveNotificationsEnabled: false });
+      setNotifFeedback('Im Browser blockiert – bitte Benachrichtigungen in den Website-Einstellungen erlauben.');
+    } else if (perm === 'unsupported') {
+      // Still allow in-app live toast notifications even if OS Notification API is unavailable
+      updateSettings({ liveNotificationsEnabled: true });
+      setNotifFeedback('In-App Live-Banner aktiviert (Browser unterstützt keine System-Push-Meldungen).');
+    } else {
+      updateSettings({ liveNotificationsEnabled: false });
+    }
+  };
 
   useEffect(() => {
     const refresh = () => setVoices(listGermanVoices());
@@ -329,6 +363,68 @@ export function SettingsView() {
             onChange={(val) => updateSettings({ animationsEnabled: val })}
             isArena={isArena}
           />
+
+          <div
+            className={`space-y-2.5 border p-3.5 ${
+              isArena ? 'rounded-lg border-zinc-800 bg-zinc-950' : 'rounded-2xl border-white/10 bg-black/25'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <span className="flex items-center gap-1.5 text-sm font-bold text-zinc-100">
+                  <BellRing className="h-4 w-4 text-emerald-400" />
+                  Live-Match Benachrichtigung
+                </span>
+                <span className="block text-xs text-zinc-400">
+                  Meldet „X spielt grad Modus – jetzt Live zusehen“ (nur bei öffentlichem Live-Match)
+                </span>
+              </div>
+              <button
+                type="button"
+                role="switch"
+                aria-checked={settings.liveNotificationsEnabled}
+                onClick={() => void handleToggleLiveNotifications(!settings.liveNotificationsEnabled)}
+                className={`relative h-7 w-12 shrink-0 rounded-full border p-0 transition ${
+                  settings.liveNotificationsEnabled
+                    ? isArena
+                      ? 'border-emerald-400 bg-emerald-400'
+                      : 'border-emerald-300/60 bg-emerald-400 shadow-[0_0_14px_rgba(52,211,153,0.45)]'
+                    : 'border-white/15 bg-white/10'
+                }`}
+              >
+                <span
+                  className={`pointer-events-none absolute left-0.5 top-1/2 h-5 w-5 -translate-y-1/2 rounded-full bg-white shadow transition-transform ${
+                    settings.liveNotificationsEnabled ? 'translate-x-5' : 'translate-x-0'
+                  }`}
+                />
+              </button>
+            </div>
+            {notifFeedback && (
+              <p className="text-[11px] font-semibold text-emerald-300">{notifFeedback}</p>
+            )}
+            <p className="text-[10px] leading-snug text-zinc-500">
+              Aktiv solange BaDi Darts offen oder im Hintergrund-Tab läuft
+              {notifPermission === 'denied' ? ' · Browser-Berechtigung aktuell blockiert' : ''}.
+            </p>
+            {settings.liveNotificationsEnabled && notifPermission === 'granted' && (
+              <button
+                type="button"
+                onClick={() =>
+                  void showLiveMatchNotification({
+                    matchId: 'test',
+                    hostName: 'Schnörk',
+                    modeLabel: '501 Single In / Double Out',
+                  })
+                }
+                className={`glass-key flex min-h-[38px] w-full items-center justify-center gap-1.5 text-xs font-bold text-zinc-200 active:scale-[0.98] ${
+                  isArena ? 'rounded-lg' : 'rounded-xl'
+                }`}
+              >
+                <Bell className="h-3.5 w-3.5 text-emerald-400" />
+                Test-Benachrichtigung senden
+              </button>
+            )}
+          </div>
 
           <div
             className={`space-y-3 border p-3.5 ${

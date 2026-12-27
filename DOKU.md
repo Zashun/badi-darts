@@ -24,8 +24,8 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/game/checkouts.ts` – PDC-Double-Out-Tabelle (2–170), `getCheckoutAlternatives` (bis 3 Routen), Summen-Zerlegung
 - `src/game/engine.ts` – Event-Sourced Engine, `Single/Double In`, `Single/Double/Master Out`, `STALE_MATCH_TIMEOUT_MS` (3h), `isMatchStale`/`isMatchEffectivelyLive`
 - `src/services/firebase.ts` / `access.ts` / `repository.ts` – Firebase Init, Anonymous Auth + PIN + `verifyClubPinForAdmin`, Firestore CRUD, `forceCloseMatch`, 3h-Auto-Close in `listMatchHistory`, `limitToLast(50)` + `seenIds` Chat-Listener
-- `src/services/settings.ts` – Persistenter `useAppSettings()` Store (`theme`, `volume` 0–2, `preferredVoiceUri`, `chatDisplayEnabled`, `chatVoiceEnabled`, Wake Lock, Animationen)
-- `src/services/sounds.ts` / `speech.ts` / `haptics.ts` / `pwa.ts` – Kompressor-Boosted SFX, TTS mit `voiceschanged`/Queue/`ensureSpeechAutoUnlock`, Vibration, PWA-Auto-Update
+- `src/services/settings.ts` – Persistenter `useAppSettings()` Store (`theme`, `volume` 0–2, `preferredVoiceUri`, `chatDisplayEnabled`, `chatVoiceEnabled`, `liveNotificationsEnabled`, Wake Lock, Animationen)
+- `src/services/sounds.ts` / `speech.ts` / `haptics.ts` / `notifications.ts` / `pwa.ts` – Kompressor-Boosted SFX, TTS mit `voiceschanged`/Queue/`ensureSpeechAutoUnlock`, Vibration, optionale Live-Match-Benachrichtigungen (`?watch=<id>` + SW `notificationclick`), PWA-Auto-Update
 - `src/hooks/useMatchSync.ts` / `useWakeLock.ts` – Optimistische Updates, Remote-Sync + SFX/Haptik/Voice, Screen Wake Lock
 - `src/components/Header.tsx` / `BottomNav.tsx` – Theme-aware Top-Bar (`PRO SCOREBOARD` & `ONLINE · LIVE-SYNC` in Pro-Arena) & 5-Tab Bottom-Nav
 - `src/components/HomeView.tsx` – Theme-aware Startscreen (Glass Hero+Grid / Pro-Arena vertikale Action-Liste mit Gold-CTA `⚡ SPIEL ERSTELLEN`)

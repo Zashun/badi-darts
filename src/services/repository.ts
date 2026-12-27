@@ -746,3 +746,75 @@ export function subscribeToChatMessages(
     }
   );
 }
+
+// -----------------------------------------------------------------------------
+// Live-Match Notification Watcher (triggers when another device starts a public match)
+// -----------------------------------------------------------------------------
+
+export interface NewLiveMatchEvent {
+  match: MatchRecord;
+  hostName: string;
+}
+
+export function subscribeToNewLiveMatches(
+  onNewLiveMatch: (event: NewLiveMatchEvent) => void
+): () => void {
+  if (!db || !isFirebaseConfigured) return () => {};
+
+  const firestore = db;
+  let initialized = false;
+  const seenPlayingIds = new Set<string>();
+
+  const q = query(
+    collection(firestore, 'matches'),
+    orderBy('created_at', 'desc'),
+    fsLimit(12)
+  );
+
+  return onSnapshot(
+    q,
+    (snap) => {
+      const currentUid = getCurrentDeviceUid();
+      const matches = snap.docs.map((d) => d.data() as MatchRecord);
+
+      if (!initialized) {
+        for (const m of matches) {
+          if (m.status === 'playing') seenPlayingIds.add(m.id);
+        }
+        initialized = true;
+        return;
+      }
+
+      for (const m of matches) {
+        if (m.status !== 'playing') continue;
+        if (seenPlayingIds.has(m.id)) continue;
+        seenPlayingIds.add(m.id);
+
+        // Only notify if host enabled Live-Zuschauen and match is from another device
+        if (m.is_live_public === false) continue;
+        if (m.host_device_uid && m.host_device_uid === currentUid) continue;
+        if (isMatchStale(m, [])) continue;
+
+        void getDocs(
+          query(
+            collection(firestore, 'matches', m.id, 'match_players'),
+            orderBy('turn_order', 'asc'),
+            fsLimit(4)
+          )
+        )
+          .then((mpSnap) => {
+            const players = mpSnap.docs.map((d) => d.data() as MatchPlayerRecord);
+            const host = players.find((p) => p.is_host) ?? players[0];
+            const hostName = host?.player?.name?.trim() || 'Jemand';
+            onNewLiveMatch({ match: m, hostName });
+          })
+          .catch(() => {
+            onNewLiveMatch({ match: m, hostName: 'Jemand' });
+          });
+      }
+    },
+    () => {
+      // Ignore listener errors cleanly
+    }
+  );
+}

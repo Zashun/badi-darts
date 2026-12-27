@@ -23,21 +23,18 @@ export function HomeView({
 
   if (isArena) {
     return (
-      <div className="mx-auto flex min-h-[calc(100dvh-130px)] max-w-xl flex-col justify-center px-4 py-6 pb-24">
+      <div className="arena-spotlight mx-auto flex min-h-[calc(100dvh-130px)] max-w-xl flex-col justify-center px-4 py-6 pb-24">
         <div className="mb-6 flex flex-col items-center text-center">
           <img
             src="./logo.png"
             alt="BaDi Darts"
-            className="mb-3 h-20 w-20 rounded-lg object-cover ring-2 ring-amber-400/60"
+            className="mb-3 h-20 w-20 rounded-lg object-cover ring-2 ring-emerald-400/50"
           />
-          <span className="text-xs font-black uppercase tracking-[0.28em] text-zinc-400">
+          <span className="text-xl font-black uppercase tracking-[0.2em] text-white sm:text-2xl">
             Hauptmenü
           </span>
-          <h1 className="mt-1 text-3xl font-black uppercase tracking-wide text-white sm:text-4xl">
-            BaDi Darts
-          </h1>
-          <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.2em] text-emerald-400">
-            Pro-Arena · Tournament OLED
+          <span className="mt-1 text-[11px] font-bold uppercase tracking-[0.24em] text-emerald-400">
+            BaDi Darts · Pro Scoreboard
           </span>
         </div>
 
@@ -46,17 +43,17 @@ export function HomeView({
           <button
             type="button"
             onClick={onCreateMatch}
-            className="flex min-h-[78px] w-full items-center justify-between gap-4 rounded-lg border-2 border-amber-400/80 bg-zinc-900 px-5 py-4 text-left transition hover:bg-zinc-800/90 active:scale-[0.99]"
+            className="arena-hero-border flex min-h-[82px] w-full items-center justify-between gap-4 rounded-lg px-5 py-4 text-left transition active:scale-[0.99]"
           >
             <div className="flex items-center gap-3.5">
-              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-amber-400 text-zinc-950">
+              <span className="flex h-12 w-12 shrink-0 items-center justify-center rounded-lg bg-amber-400/15 text-amber-400 ring-1 ring-amber-400/50">
                 <Zap className="h-6 w-6 fill-current" />
               </span>
               <div>
                 <span className="block text-lg font-black uppercase tracking-wide text-white sm:text-xl">
                   Spiel erstellen
                 </span>
-                <span className="block text-xs font-medium text-amber-200/90">
+                <span className="block text-xs font-medium text-zinc-300">
                   Neues Match anlegen &amp; konfigurieren
                 </span>
               </div>

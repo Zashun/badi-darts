@@ -214,7 +214,18 @@ export function MatchSetup({
           </section>
 
           {mode === 'x01' && (
-            <div className="space-y-3.5 border-t border-white/10 pt-4">
+            <div
+              className={`space-y-3.5 ${
+                isArena
+                  ? 'rounded-lg border border-zinc-800 bg-zinc-950/90 p-3.5'
+                  : 'border-t border-white/10 pt-4'
+              }`}
+            >
+              {isArena && (
+                <span className="block text-[11px] font-black uppercase tracking-widest text-zinc-300">
+                  Spiel Rules
+                </span>
+              )}
               <div>
                 <span className="mb-1.5 block text-[11px] font-bold uppercase tracking-wider text-zinc-400">
                   Startpunktzahl
@@ -225,10 +236,16 @@ export function MatchSetup({
                       key={s}
                       type="button"
                       onClick={() => setStartScore(s)}
-                      className={`min-h-[48px] rounded-xl text-base font-black tabular-nums transition ${
+                      className={`min-h-[48px] text-base font-black tabular-nums transition ${
+                        isArena ? 'rounded-lg' : 'rounded-xl'
+                      } ${
                         startScore === s
-                          ? 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.35)]'
-                          : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
+                          ? isArena
+                            ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.22)]'
+                            : 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.35)]'
+                          : isArena
+                            ? 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
+                            : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
                       }`}
                     >
                       {s}
@@ -251,14 +268,14 @@ export function MatchSetup({
                       type="button"
                       onClick={() => setInMode(opt.id)}
                       className={`min-h-[48px] text-xs font-extrabold transition ${
-                        isArena ? 'rounded-lg uppercase tracking-wide' : 'rounded-xl'
+                        isArena ? 'rounded-full uppercase tracking-wide' : 'rounded-xl'
                       } ${
                         inMode === opt.id
                           ? isArena
-                            ? 'bg-emerald-400 text-zinc-950'
+                            ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.24)]'
                             : 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.3)]'
                           : isArena
-                            ? 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900'
+                            ? 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
                             : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
                       }`}
                     >
@@ -283,14 +300,14 @@ export function MatchSetup({
                       type="button"
                       onClick={() => setOutMode(opt.id)}
                       className={`min-h-[48px] text-xs font-extrabold transition ${
-                        isArena ? 'rounded-lg uppercase tracking-wide' : 'rounded-xl'
+                        isArena ? 'rounded-full uppercase tracking-wide' : 'rounded-xl'
                       } ${
                         outMode === opt.id
                           ? isArena
-                            ? 'bg-emerald-400 text-zinc-950'
+                            ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.24)]'
                             : 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.3)]'
                           : isArena
-                            ? 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900'
+                            ? 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
                             : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
                       }`}
                     >
@@ -310,10 +327,14 @@ export function MatchSetup({
                       key={opt.legsToWin}
                       type="button"
                       onClick={() => setLegsToWin(opt.legsToWin)}
-                      className={`min-h-[46px] rounded-xl text-xs font-extrabold transition ${
+                      className={`min-h-[46px] text-xs font-extrabold transition ${
+                        isArena ? 'rounded-lg' : 'rounded-xl'
+                      } ${
                         legsToWin === opt.legsToWin
-                          ? 'border border-emerald-300/70 bg-emerald-500/25 text-emerald-200'
-                          : 'border border-white/10 bg-black/30 text-zinc-300 hover:bg-white/10'
+                          ? 'border border-emerald-400 bg-emerald-500/20 text-emerald-200'
+                          : isArena
+                            ? 'border border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700'
+                            : 'border border-white/10 bg-black/30 text-zinc-300 hover:bg-white/10'
                       }`}
                     >
                       {opt.label}

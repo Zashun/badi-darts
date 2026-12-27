@@ -11,6 +11,7 @@ export interface AppSettings {
   preferredVoiceUri: string;
   chatDisplayEnabled: boolean;
   chatVoiceEnabled: boolean;
+  liveNotificationsEnabled: boolean;
   wakeLockEnabled: boolean;
   animationsEnabled: boolean;
 }
@@ -27,6 +28,7 @@ const DEFAULT_SETTINGS: AppSettings = {
   preferredVoiceUri: '',
   chatDisplayEnabled: true,
   chatVoiceEnabled: true,
+  liveNotificationsEnabled: false,
   wakeLockEnabled: true,
   animationsEnabled: true,
 };
@@ -63,6 +65,8 @@ function readSettingsFromStorage(): AppSettings {
             : DEFAULT_SETTINGS.preferredVoiceUri,
         chatDisplayEnabled: parsed.chatDisplayEnabled ?? DEFAULT_SETTINGS.chatDisplayEnabled,
         chatVoiceEnabled: parsed.chatVoiceEnabled ?? DEFAULT_SETTINGS.chatVoiceEnabled,
+        liveNotificationsEnabled:
+          parsed.liveNotificationsEnabled ?? DEFAULT_SETTINGS.liveNotificationsEnabled,
         wakeLockEnabled: parsed.wakeLockEnabled ?? DEFAULT_SETTINGS.wakeLockEnabled,
         animationsEnabled: parsed.animationsEnabled ?? DEFAULT_SETTINGS.animationsEnabled,
       };
