@@ -396,7 +396,10 @@ export function App() {
     clearActiveTournament();
   };
 
-  const handleStartTournamentFixture = async (fixture: TournamentFixture) => {
+  const handleStartTournamentFixture = async (
+    fixture: TournamentFixture,
+    multiDevice = false
+  ) => {
     if (!activeTournament || !fixture.playerAId || !fixture.playerBId) return;
     const pA = activeTournament.participants.find((p) => p.id === fixture.playerAId);
     const pB = activeTournament.participants.find((p) => p.id === fixture.playerBId);
@@ -404,12 +407,13 @@ export function App() {
 
     const bundle = await createMatch({
       mode: 'x01',
-      isSingleDevice: true,
+      isSingleDevice: !multiDevice,
       settings: {
         ...activeTournament.settings,
         legsToWin: fixture.legsToWin,
       },
-      players: [pA, pB],
+      // In Multi-Device Live-Lobby mode, start with pA so pB can join via QR/Code on their own device
+      players: multiDevice ? [pA] : [pA, pB],
       isLivePublic: true,
       isHistoryPublic: true,
       chatEnabled: true,
@@ -424,10 +428,21 @@ export function App() {
 
   const handleCompleteTournamentMatch = (winnerId: string, legsA: number, legsB: number) => {
     if (activeTournament && activeTournamentFixtureId) {
+      const fixture = activeTournament.fixtures.find((f) => f.id === activeTournamentFixtureId);
+      // Map winner reliably even if an external player joined a Multi-Device lobby with another profile ID
+      const mappedWinnerId =
+        fixture && (winnerId === fixture.playerAId || winnerId === fixture.playerBId)
+          ? winnerId
+          : fixture
+            ? legsA >= legsB
+              ? (fixture.playerAId ?? winnerId)
+              : (fixture.playerBId ?? winnerId)
+            : winnerId;
+
       const updated = recordTournamentMatchResult(
         activeTournament,
         activeTournamentFixtureId,
-        winnerId,
+        mappedWinnerId,
         legsA,
         legsB
       );

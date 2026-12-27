@@ -41,6 +41,8 @@ export interface TournamentState {
   type: TournamentType;
   settings: X01Settings;
   participants: Player[];
+  externalPlayerIds?: string[];
+  defaultMultiDevice?: boolean;
   fixtures: TournamentFixture[];
   doubleRoundRobin: boolean;
   longerFinal: boolean;
@@ -54,6 +56,8 @@ export interface CreateTournamentInput {
   name?: string;
   type: TournamentType;
   participants: Player[];
+  externalPlayerIds?: string[];
+  defaultMultiDevice?: boolean;
   settings: X01Settings;
   doubleRoundRobin?: boolean;
   longerFinal?: boolean;
@@ -331,6 +335,8 @@ export function createTournament(input: CreateTournamentInput): TournamentState 
     type: input.type,
     settings: { ...input.settings },
     participants: orderedParticipants,
+    externalPlayerIds: input.externalPlayerIds ? [...input.externalPlayerIds] : [],
+    defaultMultiDevice: Boolean(input.defaultMultiDevice),
     fixtures,
     doubleRoundRobin,
     longerFinal,

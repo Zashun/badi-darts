@@ -34,7 +34,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/components/HomeView.tsx` – Theme-aware Startscreen (inkl. `Training & Warm-up` & `Turnier starten` mit Aktiv-Badge; 5-Tab-Bottom-Nav bleibt unverändert)
 - `src/components/MatchSetup.tsx` – 2-Spalten-Setup (`Single/Double In`, `Single/Double/Master Out`, `Best of 1/3/5/7`), `+ Bot hinzufügen` (Ø 30–95 + `Konstant`/`Normal`/`Wild`), Privacy-Toggles
 - `src/components/TrainingHubView.tsx` – Theme-aware Trainings-Hub mit Mode-Setup-Sheets (aufklappbares „So funktioniert's“), PB-Anzeige & schnellen Touch-UI-Spielen
-- `src/components/TournamentView.tsx` – Theme-aware Turnier-Setup (3–8 Spieler inkl. Bots & Form-Dynamik) + Live-Tabelle/Spielplan + scrollbarer K.o.-Baum
+- `src/components/TournamentView.tsx` – Theme-aware Turnier-Setup (3–8 Spieler inkl. Bots, Form-Dynamik & **+ QR/Code-Einladung** für externe Geräte) + Live-Tabelle/Spielplan + scrollbarer K.o.-Baum (Start direkt oder als Multi-Device Live-Lobby)
 - `src/components/LiveMatchesView.tsx` – `Live`-Tab (filtert >3h inaktive Matches aus, Admin-Button für fremde Live-Matches)
 - `src/components/SettingsView.tsx` – `DESIGN / THEME` Switcher (`Pro-Arena (OLED)` / `Glass & Focus`), Audio/Boost (0–200%)/Voice-Picker, Chat-Toggles, Wake-Lock, PWA-Update
 - `src/components/Scoreboard.tsx` – Theme-aware Scorecards (`Ø` + **`Letzte: XX`** direkt nebeneinander, Darts/Gesamtpunkte, Bot-Badge, Live-Checkout-Banner mit Gold-Akzent in Pro-Arena)

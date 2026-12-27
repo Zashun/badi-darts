@@ -1,17 +1,22 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowRight,
   Bot,
   Check,
   ChevronDown,
   ChevronUp,
+  Copy,
   HelpCircle,
   Play,
   Plus,
+  QrCode,
   RotateCcw,
+  Smartphone,
   Trash2,
   Trophy,
   Users,
+  X,
 } from 'lucide-react';
 import {
   BOT_DEFAULT_AVERAGE,
@@ -36,7 +41,15 @@ import {
   type TournamentState,
   type TournamentType,
 } from '../game/tournament';
-import { createPlayer, listPlayers } from '../services/repository';
+import { getCurrentDeviceUid } from '../services/access';
+import { isFirebaseConfigured } from '../services/firebase';
+import {
+  createMatch,
+  createPlayer,
+  forceCloseMatch,
+  listPlayers,
+  subscribeToMatch,
+} from '../services/repository';
 import { useAppSettings } from '../services/settings';
 import { unlockSpeech } from '../services/speech';
 import type { Player, X01Settings } from '../types/darts';
@@ -45,7 +58,7 @@ interface TournamentViewProps {
   tournament: TournamentState | null;
   onCreateTournament: (tournament: TournamentState) => void;
   onResetTournament: () => void;
-  onStartFixture: (fixture: TournamentFixture) => Promise<void>;
+  onStartFixture: (fixture: TournamentFixture, multiDevice?: boolean) => Promise<void>;
 }
 
 const TOURNAMENT_HELP_KEY = 'badi_darts_tournament_help_seen_v1';
@@ -78,14 +91,20 @@ export function TournamentView({
   const [randomDraw, setRandomDraw] = useState(true);
   const [doubleRoundRobin, setDoubleRoundRobin] = useState(false);
   const [longerFinal, setLongerFinal] = useState(true);
+  const [defaultMultiDevice, setDefaultMultiDevice] = useState(false);
 
   const [dbPlayers, setDbPlayers] = useState<Player[]>([]);
   const [selectedPlayers, setSelectedPlayers] = useState<Player[]>([]);
+  const [externalPlayerIds, setExternalPlayerIds] = useState<string[]>([]);
   const [newName, setNewName] = useState('');
   const [newColor, setNewColor] = useState<string>(AVATAR_COLORS[0]);
   const [showBotPicker, setShowBotPicker] = useState(false);
   const [botAverage, setBotAverage] = useState<number>(BOT_DEFAULT_AVERAGE);
   const [botDynamics, setBotDynamics] = useState<BotDynamics>('normal');
+  const [inviteLobby, setInviteLobby] = useState<{ matchId: string; joinCode: string } | null>(null);
+  const [inviteLoading, setInviteLoading] = useState(false);
+  const [inviteCopied, setInviteCopied] = useState(false);
+  const inviteLobbyRef = useRef<{ matchId: string; joinCode: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [startingFixtureId, setStartingFixtureId] = useState<string | null>(null);
   const [confirmReset, setConfirmReset] = useState(false);
@@ -109,6 +128,114 @@ export function TournamentView({
       active = false;
     };
   }, []);
+
+  useEffect(() => {
+    inviteLobbyRef.current = inviteLobby;
+  }, [inviteLobby]);
+
+  // Clean up any open tournament invite lobby on unmount
+  useEffect(() => {
+    return () => {
+      if (inviteLobbyRef.current) {
+        void forceCloseMatch(inviteLobbyRef.current.matchId).catch(() => {});
+      }
+    };
+  }, []);
+
+  // Listen for external players joining the temporary tournament invite lobby
+  useEffect(() => {
+    if (!inviteLobby) return;
+    const myUid = getCurrentDeviceUid();
+    const unsub = subscribeToMatch(inviteLobby.matchId, {
+      onMatchChange: () => {},
+      onMatchPlayersChange: (mps) => {
+        const joinedExternals = mps
+          .filter(
+            (mp) =>
+              mp.player &&
+              mp.player.id !== 'trn-invite-anchor' &&
+              mp.device_uid &&
+              mp.device_uid !== myUid
+          )
+          .map((mp) => mp.player!);
+
+        if (joinedExternals.length === 0) return;
+
+        setSelectedPlayers((prev) => {
+          const next = [...prev];
+          for (const ext of joinedExternals) {
+            if (next.length >= 8) break;
+            if (!next.some((p) => p.id === ext.id)) {
+              next.push(ext);
+            }
+          }
+          return next;
+        });
+
+        setExternalPlayerIds((prev) => {
+          const set = new Set(prev);
+          for (const ext of joinedExternals) set.add(ext.id);
+          return Array.from(set);
+        });
+      },
+      onThrowInsert: () => {},
+      onThrowUpdate: () => {},
+    });
+    return () => unsub();
+  }, [inviteLobby]);
+
+  const handleOpenInviteLobby = async () => {
+    if (!isFirebaseConfigured) {
+      setError('QR-/Code-Einladung ist nur im Online-Modus verfügbar.');
+      return;
+    }
+    if (inviteLobby) return;
+    setError(null);
+    setInviteLoading(true);
+    try {
+      const anchorPlayer: Player = selectedPlayers[0] ??
+        dbPlayers[0] ?? {
+          id: 'trn-invite-anchor',
+          name: 'Turnier-Host',
+          avatar_color: '#10b981',
+          created_at: new Date().toISOString(),
+        };
+      const bundle = await createMatch({
+        mode: 'x01',
+        isSingleDevice: false,
+        settings: { startScore, inMode, outMode, legsToWin },
+        players: [anchorPlayer],
+        isLivePublic: false,
+        isHistoryPublic: false,
+        chatEnabled: false,
+      });
+      setInviteLobby({ matchId: bundle.match.id, joinCode: bundle.match.join_code });
+      setDefaultMultiDevice(true);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : 'Einladungs-Lobby konnte nicht erstellt werden.');
+    } finally {
+      setInviteLoading(false);
+    }
+  };
+
+  const handleCloseInviteLobby = () => {
+    if (inviteLobby) {
+      void forceCloseMatch(inviteLobby.matchId).catch(() => {});
+      setInviteLobby(null);
+    }
+  };
+
+  const handleCopyInviteLink = async () => {
+    if (!inviteLobby || typeof window === 'undefined') return;
+    const url = `${window.location.origin}${window.location.pathname}?join=${inviteLobby.joinCode}`;
+    try {
+      await navigator.clipboard.writeText(url);
+      setInviteCopied(true);
+      window.setTimeout(() => setInviteCopied(false), 2000);
+    } catch {
+      // Ignore clipboard errors
+    }
+  };
 
   const markHelpSeen = (open: boolean) => {
     setHelpOpen(open);
@@ -170,6 +297,10 @@ export function TournamentView({
       setError('Bitte mindestens 3 Teilnehmer (inkl. Bots) auswählen.');
       return;
     }
+    if (inviteLobby) {
+      void forceCloseMatch(inviteLobby.matchId).catch(() => {});
+      setInviteLobby(null);
+    }
     const x01Settings: X01Settings = {
       startScore,
       inMode,
@@ -180,6 +311,8 @@ export function TournamentView({
       name: tournamentName.trim() || undefined,
       type,
       participants: selectedPlayers,
+      externalPlayerIds,
+      defaultMultiDevice,
       settings: x01Settings,
       doubleRoundRobin: type === 'league' ? doubleRoundRobin : false,
       longerFinal: type === 'knockout' ? longerFinal : false,
@@ -225,12 +358,15 @@ export function TournamentView({
     }
     const rounds = Array.from(groupedRounds.entries()).sort((a, b) => a[0] - b[0]);
 
-    const handleLaunch = async (f: TournamentFixture) => {
+    const handleLaunch = async (f: TournamentFixture, forceMultiDevice?: boolean) => {
       setError(null);
       setStartingFixtureId(f.id);
       unlockSpeech();
       try {
-        await onStartFixture(f);
+        const hasBot =
+          isBotPlayerId(f.playerAId) || isBotPlayerId(f.playerBId);
+        const useMulti = !hasBot && (forceMultiDevice ?? Boolean(tournament.defaultMultiDevice));
+        await onStartFixture(f, useMulti);
       } catch (err) {
         setError(err instanceof Error ? err.message : 'Match konnte nicht gestartet werden.');
       } finally {
@@ -431,21 +567,37 @@ export function TournamentView({
                           </div>
 
                           {!isDone && pA && pB && (
-                            <button
-                              type="button"
-                              disabled={startingFixtureId === f.id}
-                              onClick={() => void handleLaunch(f)}
-                              className={`flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-xs font-black text-zinc-950 active:scale-95 disabled:opacity-50 ${btnRadius} ${
-                                isNext
-                                  ? isArena
-                                    ? 'bg-amber-400'
-                                    : 'bg-emerald-400'
-                                  : 'bg-zinc-200'
-                              }`}
-                            >
-                              <Play className="h-3.5 w-3.5 fill-current" />
-                              <span>Spielen</span>
-                            </button>
+                            <div className="flex shrink-0 items-center gap-1.5">
+                              {isFirebaseConfigured &&
+                                !isBotPlayerId(pA.id) &&
+                                !isBotPlayerId(pB.id) && (
+                                  <button
+                                    type="button"
+                                    disabled={startingFixtureId === f.id}
+                                    onClick={() => void handleLaunch(f, true)}
+                                    title="Als Multi-Device Live-Lobby mit QR-Code starten"
+                                    aria-label="Als Multi-Device Live-Lobby mit QR-Code starten"
+                                    className={`glass-key flex min-h-[44px] items-center justify-center px-2.5 text-sky-300 active:scale-95 disabled:opacity-50 ${btnRadius}`}
+                                  >
+                                    <QrCode className="h-4 w-4" />
+                                  </button>
+                                )}
+                              <button
+                                type="button"
+                                disabled={startingFixtureId === f.id}
+                                onClick={() => void handleLaunch(f, false)}
+                                className={`flex min-h-[44px] shrink-0 items-center gap-1 px-3 text-xs font-black text-zinc-950 active:scale-95 disabled:opacity-50 ${btnRadius} ${
+                                  isNext
+                                    ? isArena
+                                      ? 'bg-amber-400'
+                                      : 'bg-emerald-400'
+                                    : 'bg-zinc-200'
+                                }`}
+                              >
+                                <Play className="h-3.5 w-3.5 fill-current" />
+                                <span>Spielen</span>
+                              </button>
+                            </div>
                           )}
                         </div>
                       );
@@ -529,17 +681,36 @@ export function TournamentView({
                           </div>
 
                           {canPlay && (
-                            <button
-                              type="button"
-                              disabled={startingFixtureId === f.id}
-                              onClick={() => void handleLaunch(f)}
-                              className={`flex min-h-[48px] w-full items-center justify-center gap-1.5 text-xs font-black text-zinc-950 active:scale-95 disabled:opacity-50 ${btnRadius} ${
-                                isNext && isArena ? 'bg-amber-400' : 'bg-emerald-400'
-                              }`}
-                            >
-                              <Play className="h-4 w-4 fill-current" />
-                              <span>Spielen</span>
-                            </button>
+                            <div className="flex gap-1.5">
+                              <button
+                                type="button"
+                                disabled={startingFixtureId === f.id}
+                                onClick={() => void handleLaunch(f, false)}
+                                className={`flex min-h-[48px] flex-1 items-center justify-center gap-1.5 text-xs font-black text-zinc-950 active:scale-95 disabled:opacity-50 ${btnRadius} ${
+                                  isNext && isArena ? 'bg-amber-400' : 'bg-emerald-400'
+                                }`}
+                              >
+                                <Play className="h-4 w-4 fill-current" />
+                                <span>Spielen</span>
+                              </button>
+                              {isFirebaseConfigured &&
+                                pA &&
+                                pB &&
+                                !isBotPlayerId(pA.id) &&
+                                !isBotPlayerId(pB.id) && (
+                                  <button
+                                    type="button"
+                                    disabled={startingFixtureId === f.id}
+                                    onClick={() => void handleLaunch(f, true)}
+                                    title="Als Multi-Device Live-Lobby mit QR-Code starten"
+                                    aria-label="Als Multi-Device Live-Lobby mit QR-Code starten"
+                                    className={`glass-key flex min-h-[48px] items-center justify-center gap-1 px-3 text-xs font-bold text-sky-300 active:scale-95 disabled:opacity-50 ${btnRadius}`}
+                                  >
+                                    <QrCode className="h-4 w-4" />
+                                    <span>QR</span>
+                                  </button>
+                                )}
+                            </div>
                           )}
                         </div>
                       );
@@ -801,16 +972,85 @@ export function TournamentView({
               <Users className="h-4 w-4" />
               Teilnehmer ({selectedPlayers.length}/8)
             </h2>
-            <button
-              type="button"
-              disabled={selectedPlayers.length >= 8}
-              onClick={() => setShowBotPicker((o) => !o)}
-              className="flex min-h-[40px] items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-3 text-xs font-bold text-cyan-200 disabled:opacity-40"
-            >
-              <Bot className="h-3.5 w-3.5" />
-              <span>+ Bot hinzufügen</span>
-            </button>
+            <div className="flex flex-wrap items-center gap-1.5">
+              {isFirebaseConfigured && (
+                <button
+                  type="button"
+                  disabled={inviteLoading || selectedPlayers.length >= 8}
+                  onClick={() =>
+                    inviteLobby ? handleCloseInviteLobby() : void handleOpenInviteLobby()
+                  }
+                  className={`flex min-h-[40px] items-center gap-1 rounded-lg border px-2.5 text-xs font-bold transition disabled:opacity-40 ${
+                    inviteLobby
+                      ? 'border-sky-300 bg-sky-400 text-zinc-950'
+                      : 'border-sky-400/45 bg-sky-500/15 text-sky-200 hover:bg-sky-500/25'
+                  }`}
+                >
+                  <QrCode className="h-3.5 w-3.5" />
+                  <span>{inviteLoading ? 'Öffne...' : inviteLobby ? 'QR aktiv' : '+ QR / Code'}</span>
+                </button>
+              )}
+              <button
+                type="button"
+                disabled={selectedPlayers.length >= 8}
+                onClick={() => setShowBotPicker((o) => !o)}
+                className="flex min-h-[40px] items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2.5 text-xs font-bold text-cyan-200 disabled:opacity-40"
+              >
+                <Bot className="h-3.5 w-3.5" />
+                <span>+ Bot</span>
+              </button>
+            </div>
           </div>
+
+          {inviteLobby && (
+            <div className="space-y-3 rounded-2xl border border-sky-400/40 bg-sky-950/30 p-3.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="flex items-center gap-1.5 text-xs font-black text-sky-200">
+                  <Smartphone className="h-4 w-4 text-sky-300" />
+                  Externe Spieler einladen
+                </span>
+                <button
+                  type="button"
+                  onClick={handleCloseInviteLobby}
+                  className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                  aria-label="Einladung schließen"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </div>
+              <p className="text-[11px] leading-snug text-zinc-300">
+                Andere Geräte scannen den QR-Code oder geben den Code unter{' '}
+                <strong className="text-white">Beitreten</strong> ein – sie erscheinen automatisch
+                in der Teilnehmerliste.
+              </p>
+              <div className="flex flex-col items-center gap-3 sm:flex-row">
+                <div className="shrink-0 rounded-xl bg-white p-2">
+                  <QRCodeSVG
+                    value={
+                      typeof window !== 'undefined'
+                        ? `${window.location.origin}${window.location.pathname}?join=${inviteLobby.joinCode}`
+                        : `?join=${inviteLobby.joinCode}`
+                    }
+                    size={112}
+                    level="M"
+                  />
+                </div>
+                <div className="w-full flex-1 space-y-2 text-center sm:text-left">
+                  <div className="rounded-xl border border-white/10 bg-black/40 py-2 text-center font-mono text-2xl font-black tracking-[0.22em] text-sky-300">
+                    {inviteLobby.joinCode}
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => void handleCopyInviteLink()}
+                    className="flex min-h-[42px] w-full items-center justify-center gap-1.5 rounded-xl bg-sky-400 text-xs font-black text-zinc-950 active:scale-[0.98]"
+                  >
+                    {inviteCopied ? <Check className="h-4 w-4" /> : <Copy className="h-4 w-4" />}
+                    <span>{inviteCopied ? 'Link kopiert!' : 'Einladungslink kopieren'}</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
 
           {type === 'knockout' && selectedPlayers.length >= 2 && koMissingBots > 0 && (
             <button
@@ -887,17 +1127,22 @@ export function TournamentView({
             <div className="flex flex-wrap gap-1.5">
               {selectedPlayers.map((p) => {
                 const isBot = isBotPlayerId(p.id);
+                const isExternal = !isBot && externalPlayerIds.includes(p.id);
                 return (
                   <span
                     key={p.id}
                     className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-2.5 pr-1 text-xs font-bold ${
                       isBot
                         ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-100'
-                        : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100'
+                        : isExternal
+                          ? 'border-sky-400/45 bg-sky-500/15 text-sky-100'
+                          : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100'
                     }`}
                   >
                     {isBot ? (
                       <Bot className="h-3.5 w-3.5 text-cyan-300" />
+                    ) : isExternal ? (
+                      <Smartphone className="h-3.5 w-3.5 text-sky-300" />
                     ) : (
                       <span
                         className="h-2.5 w-2.5 rounded-full"
@@ -908,6 +1153,11 @@ export function TournamentView({
                     {isBot && (
                       <span className="rounded bg-black/30 px-1.5 py-0.5 text-[9px] uppercase text-cyan-200">
                         {getBotDynamicsLabel(getBotDynamics(p.id))}
+                      </span>
+                    )}
+                    {isExternal && (
+                      <span className="rounded bg-black/30 px-1.5 py-0.5 text-[9px] uppercase text-sky-200">
+                        Extern
                       </span>
                     )}
                     <button
