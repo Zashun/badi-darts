@@ -196,9 +196,8 @@ export async function createMatch(input: CreateMatchInput): Promise<MatchBundle>
   if (!db) {
     const localDb = readLocalDb();
     localDb.matches.unshift(match);
-    localDb.match_players.push(
-      ...matchPlayers.map(({ player: _p, ...rest }) => rest)
-    );
+    // Keep embedded player snapshot so Bot players work seamlessly in LocalStorage fallback
+    localDb.match_players.push(...matchPlayers);
     writeLocalDb(localDb);
     return { match, matchPlayers, throws: [] };
   }
@@ -237,7 +236,7 @@ export async function getMatchBundle(matchId: string): Promise<MatchBundle | nul
     const matchPlayers = localDb.match_players
       .filter((mp) => mp.match_id === matchId)
       .sort((a, b) => a.turn_order - b.turn_order)
-      .map((mp) => ({ ...mp, player: pMap.get(mp.player_id) }));
+      .map((mp) => ({ ...mp, player: mp.player ?? pMap.get(mp.player_id) }));
     const throws = localDb.throws.filter((t) => t.match_id === matchId);
     return { match, matchPlayers, throws };
   }
@@ -445,7 +444,7 @@ export async function listMatchHistory(maxItems = 40): Promise<MatchBundle[]> {
         matchPlayers: localDb.match_players
           .filter((mp) => mp.match_id === match.id)
           .sort((a, b) => a.turn_order - b.turn_order)
-          .map((mp) => ({ ...mp, player: pMap.get(mp.player_id) })),
+          .map((mp) => ({ ...mp, player: mp.player ?? pMap.get(mp.player_id) })),
         throws: localDb.throws.filter((t) => t.match_id === match.id),
       }));
   }

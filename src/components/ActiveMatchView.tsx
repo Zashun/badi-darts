@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { QRCodeSVG } from 'qrcode.react';
 import {
   ArrowLeft,
+  Bot,
   Check,
   ChevronDown,
   ChevronUp,
@@ -13,6 +14,7 @@ import {
   Lock,
   MessageSquare,
   MessageSquareOff,
+  Pause,
   Play,
   RotateCcw,
   Send,
@@ -25,6 +27,13 @@ import {
   VolumeX,
   X,
 } from 'lucide-react';
+import {
+  getBotDifficultyLabel,
+  getBotTargetAverage,
+  getBotThrowDelayMs,
+  isBotPlayerId,
+  simulateBotThrow,
+} from '../game/bot';
 import { calculateScoreValue, formatDartLabel } from '../game/constants';
 import { formatMatchModeLabel } from '../game/engine';
 import type { UseMatchSyncResult } from '../hooks/useMatchSync';
@@ -92,6 +101,8 @@ export function ActiveMatchView({
   const [showAbortConfirm, setShowAbortConfirm] = useState(false);
   const [copied, setCopied] = useState(false);
   const [hostCanScoreAll, setHostCanScoreAll] = useState(true);
+  const [botPaused, setBotPaused] = useState(false);
+  const botThrowingRef = useRef(false);
 
   // Spectator count & chat state
   const [spectatorCount, setSpectatorCount] = useState(0);
@@ -163,6 +174,63 @@ export function ActiveMatchView({
   useEffect(() => {
     ensureSpeechAutoUnlock();
   }, []);
+
+  const isAbortedForBot = Boolean(
+    match && matchState && match.status === 'finished' && !matchState.isFinished
+  );
+  const currentTurnBot = Boolean(
+    match &&
+      matchState &&
+      match.status === 'playing' &&
+      !matchState.isFinished &&
+      !isAbortedForBot &&
+      isBotPlayerId(matchState.currentTurnPlayerId)
+  );
+
+  // Resume bot automatically whenever a human turn is active again
+  useEffect(() => {
+    if (!currentTurnBot) {
+      setBotPaused(false);
+    }
+  }, [currentTurnBot]);
+
+  // Execute realistic coordinate-based Bot throws with 800-1100ms delay (Host device only)
+  useEffect(() => {
+    if (!match || !matchState) return;
+    if (!isHostDevice || effectiveSpectator || !currentTurnBot || botPaused) return;
+    const botId = matchState.currentTurnPlayerId;
+    if (!botId) return;
+
+    let cancelled = false;
+    const delayMs = getBotThrowDelayMs(matchState.currentDartIndex);
+
+    const timer = window.setTimeout(() => {
+      if (cancelled || botThrowingRef.current) return;
+      botThrowingRef.current = true;
+      const { hit } = simulateBotThrow(matchState, botId);
+      unlockSpeech();
+      void submitDart(hit.segment, hit.multiplier).finally(() => {
+        botThrowingRef.current = false;
+      });
+    }, delayMs);
+
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [
+    match?.id,
+    match?.status,
+    matchState?.currentTurnPlayerId,
+    matchState?.currentDartIndex,
+    matchState?.activeThrows.length,
+    matchState?.isFinished,
+    isHostDevice,
+    effectiveSpectator,
+    currentTurnBot,
+    botPaused,
+    submitDart,
+  ]);
 
   // Spectator presence heartbeat (when watching live)
   useEffect(() => {
@@ -266,10 +334,27 @@ export function ActiveMatchView({
       (isHostDevice && hostCanScoreAll);
 
   const isAborted = match.status === 'finished' && !matchState.isFinished;
+  const isCurrentTurnBot =
+    !matchState.isFinished &&
+    !isAborted &&
+    match.status === 'playing' &&
+    isBotPlayerId(matchState.currentTurnPlayerId);
   const inputDisabled = effectiveSpectator || matchState.isFinished || isAborted || !isMyTurn;
+  const keypadDisabled = inputDisabled || isCurrentTurnBot;
   const activePlayerObj = matchState.players.find(
     (p) => p.player.id === matchState.currentTurnPlayerId
   );
+  const activeBotAvg = isCurrentTurnBot
+    ? getBotTargetAverage(matchState.currentTurnPlayerId)
+    : null;
+
+  const handleUndo = async () => {
+    const lastThrow = matchState.lastActiveThrow;
+    if (isCurrentTurnBot || (lastThrow && isBotPlayerId(lastThrow.player_id))) {
+      setBotPaused(true);
+    }
+    return undoLastThrow();
+  };
 
   // Current visit total score for the CurrentVisitBar above the Keypad
   const currentVisitSum = matchState.currentVisitThrows.reduce(
@@ -604,7 +689,7 @@ export function ActiveMatchView({
                 onToggleOpen={() => setBoardOpen((o) => !o)}
                 lastAnimatedDart={lastAnimatedDart}
                 currentVisitThrows={matchState.currentVisitThrows}
-                interactive={!inputDisabled}
+                interactive={!keypadDisabled}
                 animationsEnabled={settings.animationsEnabled}
                 onSegmentClick={(seg, mult) => {
                   unlockSpeech();
@@ -642,46 +727,150 @@ export function ActiveMatchView({
                 </div>
               )}
 
-              {/* CurrentVisitBar: 3 dart chips + live current round total */}
+              {isCurrentTurnBot && (
+                <div
+                  className={`flex flex-wrap items-center justify-between gap-2 border border-cyan-400/45 bg-cyan-950/35 px-3 py-2 text-xs ${
+                    isArena ? 'rounded-lg' : 'rounded-2xl'
+                  }`}
+                >
+                  <div className="flex min-w-0 items-center gap-2">
+                    <Bot
+                      className={`h-4 w-4 shrink-0 text-cyan-300 ${
+                        botPaused ? '' : 'animate-pulse'
+                      }`}
+                    />
+                    <div className="min-w-0 leading-tight">
+                      <span className="block truncate font-black text-cyan-100">
+                        {activePlayerObj?.player.name} {botPaused ? 'pausiert' : 'wirft...'}
+                      </span>
+                      {activeBotAvg !== null && (
+                        <span className="block text-[10px] text-cyan-200/80">
+                          {getBotDifficultyLabel(activeBotAvg)} · Ziel Ø {activeBotAvg} (Gauß-Board)
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                  <div className="flex shrink-0 items-center gap-1.5">
+                    {isHostDevice && (
+                      <button
+                        type="button"
+                        onClick={() => setBotPaused((p) => !p)}
+                        className="flex min-h-[34px] items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/20 px-2.5 text-[11px] font-bold text-cyan-100 active:scale-95"
+                      >
+                        {botPaused ? (
+                          <>
+                            <Play className="h-3.5 w-3.5 fill-current" />
+                            Weiter
+                          </>
+                        ) : (
+                          <>
+                            <Pause className="h-3.5 w-3.5" />
+                            Pause
+                          </>
+                        )}
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={matchState.activeThrows.length === 0}
+                      onClick={() => void handleUndo()}
+                      className="flex min-h-[34px] items-center gap-1 rounded-lg border border-amber-400/40 bg-amber-500/15 px-2.5 text-[11px] font-bold text-amber-200 active:scale-95 disabled:opacity-40"
+                    >
+                      <Undo2 className="h-3.5 w-3.5" />
+                      Undo
+                    </button>
+                  </div>
+                </div>
+              )}
+
+              {/* CurrentVisitBar: Active player total, 3 dart chips, big live sum & last visit */}
               <div
-                className={`flex items-center justify-between gap-2 px-3 py-2 ${
+                className={`space-y-2 px-3 py-2.5 ${
                   isArena
                     ? 'rounded-lg border border-emerald-400/60 bg-zinc-900'
-                    : 'rounded-2xl border border-emerald-400/30 bg-black/35'
+                    : 'rounded-2xl border border-emerald-400/35 bg-black/40'
                 }`}
               >
-                <div className="flex items-center gap-1.5">
-                  {[0, 1, 2].map((slot) => {
-                    const dart = matchState.currentVisitThrows[slot];
-                    return (
+                <div className="flex items-center justify-between gap-2 text-[11px]">
+                  <div className="flex min-w-0 items-center gap-1.5 font-bold text-zinc-200">
+                    {isCurrentTurnBot ? (
+                      <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                    ) : (
                       <span
-                        key={`cvb-${slot}`}
-                        className={`flex h-7 min-w-[40px] items-center justify-center rounded-lg px-1.5 font-mono text-xs font-black ${
-                          dart
-                            ? dart.is_bust
-                              ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-500/40'
-                              : 'bg-white/12 text-white ring-1 ring-white/15'
-                            : 'border border-dashed border-white/15 text-zinc-500'
+                        className="h-2 w-2 shrink-0 rounded-full"
+                        style={{ backgroundColor: activePlayerObj?.player.avatar_color ?? '#10b981' }}
+                      />
+                    )}
+                    <span className="truncate">{activePlayerObj?.player.name ?? 'Spieler'}</span>
+                  </div>
+                  <span className="shrink-0 font-mono font-bold text-zinc-300 tabular-nums">
+                    Gesamt: <strong className="text-white">{activePlayerObj?.stats.totalPointsScored ?? 0}</strong> Pkt
+                  </span>
+                </div>
+
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-1.5">
+                    {[0, 1, 2].map((slot) => {
+                      const dart = matchState.currentVisitThrows[slot];
+                      return (
+                        <span
+                          key={`cvb-${slot}`}
+                          className={`flex h-9 min-w-[46px] items-center justify-center rounded-lg px-2 font-mono text-xs font-black ${
+                            dart
+                              ? dart.is_bust
+                                ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-500/40'
+                                : 'bg-white/12 text-white ring-1 ring-white/15'
+                              : 'border border-dashed border-white/15 text-zinc-500'
+                          }`}
+                        >
+                          {dart ? formatDartLabel(dart.segment, dart.multiplier) : '•'}
+                        </span>
+                      );
+                    })}
+                  </div>
+                  <div className="text-right leading-none">
+                    <span className="block text-[9px] font-bold uppercase tracking-wider text-zinc-400">
+                      Aufnahme
+                    </span>
+                    <span className="font-mono text-3xl font-black text-emerald-300 tabular-nums">
+                      {currentVisitSum}
+                    </span>
+                  </div>
+                </div>
+
+                {matchState.currentVisitThrows.length === 0 && matchState.lastCompletedVisit && (
+                  <div className="flex flex-wrap items-center justify-between gap-1.5 border-t border-white/10 pt-1.5 text-[11px]">
+                    <span className="truncate text-zinc-400">
+                      Letzte (<strong className="text-zinc-200">{matchState.lastCompletedVisit.playerName}</strong>):
+                    </span>
+                    <div className="flex items-center gap-1">
+                      {matchState.lastCompletedVisit.darts.map((d) => (
+                        <span
+                          key={`lv-${d.id}`}
+                          className="rounded bg-white/10 px-1.5 py-0.5 font-mono text-[10px] font-bold text-zinc-200"
+                        >
+                          {formatDartLabel(d.segment, d.multiplier)}
+                        </span>
+                      ))}
+                      <span
+                        className={`ml-0.5 font-mono font-black tabular-nums ${
+                          matchState.lastCompletedVisit.isBust
+                            ? 'text-rose-400'
+                            : matchState.lastCompletedVisit.isCheckout
+                              ? 'text-emerald-300'
+                              : 'text-sky-200'
                         }`}
                       >
-                        {dart ? formatDartLabel(dart.segment, dart.multiplier) : '•'}
+                        = {matchState.lastCompletedVisit.isBust ? 'BUST' : matchState.lastCompletedVisit.visitSum}
                       </span>
-                    );
-                  })}
-                </div>
-                <div className="flex items-baseline gap-1.5 text-right">
-                  <span className="text-[10px] font-bold uppercase tracking-wider text-zinc-400">
-                    Runde
-                  </span>
-                  <span className="font-mono text-xl font-black text-emerald-300 tabular-nums">
-                    {currentVisitSum}
-                  </span>
-                </div>
+                    </div>
+                  </div>
+                )}
               </div>
 
               <Keypad
                 matchState={matchState}
-                disabled={inputDisabled}
+                disabled={keypadDisabled}
                 onDart={async (seg, mult) => {
                   unlockSpeech();
                   return submitDart(seg, mult);
@@ -694,7 +883,7 @@ export function ActiveMatchView({
                   unlockSpeech();
                   return skipRemainingVisit();
                 }}
-                onUndo={undoLastThrow}
+                onUndo={handleUndo}
               />
             </div>
           </div>

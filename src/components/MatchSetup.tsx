@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import {
   ArrowRight,
+  Bot,
   Check,
   MonitorSmartphone,
   Plus,
@@ -8,6 +9,15 @@ import {
   Trash2,
   Users,
 } from 'lucide-react';
+import {
+  BOT_DEFAULT_AVERAGE,
+  BOT_MAX_AVERAGE,
+  BOT_MIN_AVERAGE,
+  BOT_PRESETS,
+  createBotPlayer,
+  getBotDifficultyLabel,
+  isBotPlayerId,
+} from '../game/bot';
 import { AVATAR_COLORS } from '../game/constants';
 import { createMatch, createPlayer, listPlayers } from '../services/repository';
 import { useAppSettings } from '../services/settings';
@@ -70,6 +80,8 @@ export function MatchSetup({
   const [loadingPlayers, setLoadingPlayers] = useState(true);
   const [creating, setCreating] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [showBotPicker, setShowBotPicker] = useState(false);
+  const [botAverage, setBotAverage] = useState<number>(BOT_DEFAULT_AVERAGE);
 
   useEffect(() => {
     let active = true;
@@ -93,10 +105,25 @@ export function MatchSetup({
     };
   }, [currentLocalPlayerId]);
 
+  const handleAddBot = () => {
+    setError(null);
+    if (selectedPlayers.length >= 4) {
+      setError('Maximal 4 Spieler (inkl. Bots) pro Match.');
+      return;
+    }
+    const existingBotCount = selectedPlayers.filter((p) => isBotPlayerId(p.id)).length;
+    const botPlayer = createBotPlayer(botAverage, existingBotCount);
+    setSelectedPlayers((prev) => [...prev, botPlayer]);
+    setShowBotPicker(false);
+  };
+
   const handleTogglePlayer = (player: Player) => {
     setError(null);
     if (!isSingleDevice) {
-      setSelectedPlayers([player]);
+      setSelectedPlayers((prev) => {
+        const existingBots = prev.filter((p) => isBotPlayerId(p.id));
+        return [player, ...existingBots].slice(0, 4);
+      });
       onLocalPlayerSelected(player.id);
       return;
     }
@@ -154,8 +181,19 @@ export function MatchSetup({
 
     try {
       setCreating(true);
-      const playersForMatch = isSingleDevice ? selectedPlayers : [selectedPlayers[0]];
-      onLocalPlayerSelected(playersForMatch[0].id);
+      const humanPlayers = selectedPlayers.filter((p) => !isBotPlayerId(p.id));
+      const botPlayers = selectedPlayers.filter((p) => isBotPlayerId(p.id));
+      const playersForMatch = isSingleDevice
+        ? selectedPlayers
+        : [...(humanPlayers.length > 0 ? [humanPlayers[0]] : []), ...botPlayers].slice(0, 4);
+      if (playersForMatch.length === 0) {
+        setError('Bitte wähle mindestens einen Spieler aus.');
+        return;
+      }
+      const firstHuman = playersForMatch.find((p) => !isBotPlayerId(p.id));
+      if (firstHuman) {
+        onLocalPlayerSelected(firstHuman.id);
+      }
       const bundle = await createMatch({
         mode,
         isSingleDevice,
@@ -404,38 +442,126 @@ export function MatchSetup({
         {/* Right Column: Players & Lobby Options */}
         <div className="space-y-4">
           <section className="glass-card space-y-3 rounded-3xl p-4 sm:p-5">
-            <div className="flex items-center justify-between">
+            <div className="flex items-center justify-between gap-2">
               <h2 className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-widest text-emerald-300">
                 <Users className="h-4 w-4" />
-                {isSingleDevice ? `Spieler (${selectedPlayers.length}/4)` : 'Dein Host-Profil'}
+                {isSingleDevice ? `Spieler (${selectedPlayers.length}/4)` : `Host & Bots (${selectedPlayers.length}/4)`}
               </h2>
+              <button
+                type="button"
+                disabled={selectedPlayers.length >= 4}
+                onClick={() => setShowBotPicker((open) => !open)}
+                className="flex min-h-[34px] items-center gap-1 rounded-lg border border-cyan-400/40 bg-cyan-500/15 px-2.5 text-[11px] font-bold text-cyan-200 transition hover:bg-cyan-500/25 active:scale-95 disabled:opacity-40"
+              >
+                <Bot className="h-3.5 w-3.5" />
+                <span>+ Bot hinzufügen</span>
+              </button>
             </div>
+
+            {showBotPicker && (
+              <div className="space-y-3 rounded-2xl border border-cyan-400/35 bg-cyan-950/25 p-3">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="flex items-center gap-1.5 text-xs font-black text-cyan-200">
+                    <Bot className="h-4 w-4 text-cyan-300" />
+                    Dart-Bot konfigurieren
+                  </span>
+                  <span className="rounded-md border border-cyan-400/40 bg-cyan-500/20 px-2 py-0.5 font-mono text-xs font-black text-cyan-100 tabular-nums">
+                    Ø {botAverage} · {getBotDifficultyLabel(botAverage)}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-1.5 sm:grid-cols-5">
+                  {BOT_PRESETS.map((preset) => (
+                    <button
+                      key={preset.average}
+                      type="button"
+                      onClick={() => setBotAverage(preset.average)}
+                      className={`min-h-[38px] rounded-lg border px-1.5 text-[10px] font-bold transition ${
+                        botAverage === preset.average
+                          ? 'border-cyan-300 bg-cyan-400 text-zinc-950'
+                          : 'border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
+                      }`}
+                    >
+                      <span className="block">{preset.label}</span>
+                      <span className="block font-mono text-[9px] opacity-80">Ø {preset.average}</span>
+                    </button>
+                  ))}
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-[11px] font-semibold text-zinc-300">
+                    <span>Ziel-Average (Gauß-Streuung auf Board)</span>
+                    <span className="font-mono text-cyan-300 tabular-nums">
+                      {BOT_MIN_AVERAGE}–{BOT_MAX_AVERAGE}
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min={BOT_MIN_AVERAGE}
+                    max={BOT_MAX_AVERAGE}
+                    step={5}
+                    value={botAverage}
+                    onChange={(e) => setBotAverage(Number.parseInt(e.target.value, 10))}
+                    className="w-full accent-cyan-400"
+                  />
+                </div>
+
+                <div className="flex gap-2">
+                  <button
+                    type="button"
+                    onClick={() => setShowBotPicker(false)}
+                    className="glass-key min-h-[40px] flex-1 rounded-xl text-xs font-bold text-zinc-300"
+                  >
+                    Abbrechen
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleAddBot}
+                    className="flex min-h-[40px] flex-[2] items-center justify-center gap-1.5 rounded-xl bg-cyan-400 text-xs font-black text-zinc-950 active:scale-[0.98]"
+                  >
+                    <Bot className="h-4 w-4" />
+                    <span>Bot (Ø {botAverage}) hinzufügen</span>
+                  </button>
+                </div>
+              </div>
+            )}
 
             {selectedPlayers.length > 0 && (
               <div className="flex flex-wrap gap-1.5">
-                {selectedPlayers.map((p, idx) => (
-                  <span
-                    key={p.id}
-                    className="inline-flex items-center gap-1.5 rounded-full border border-emerald-400/35 bg-emerald-500/15 py-1 pl-2.5 pr-1 text-xs font-bold text-emerald-100"
-                  >
+                {selectedPlayers.map((p, idx) => {
+                  const isBot = isBotPlayerId(p.id);
+                  return (
                     <span
-                      className="h-2.5 w-2.5 rounded-full"
-                      style={{ backgroundColor: p.avatar_color }}
-                    />
-                    <span>
-                      {p.name}
-                      {idx === 0 ? ' (Host)' : ''}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedPlayers((prev) => prev.filter((x) => x.id !== p.id))}
-                      className="rounded-full p-1 text-emerald-300/70 hover:bg-black/30 hover:text-rose-300"
-                      aria-label={`${p.name} entfernen`}
+                      key={p.id}
+                      className={`inline-flex items-center gap-1.5 rounded-full border py-1 pl-2.5 pr-1 text-xs font-bold ${
+                        isBot
+                          ? 'border-cyan-400/40 bg-cyan-500/15 text-cyan-100'
+                          : 'border-emerald-400/35 bg-emerald-500/15 text-emerald-100'
+                      }`}
                     >
-                      <Trash2 className="h-3 w-3" />
-                    </button>
-                  </span>
-                ))}
+                      {isBot ? (
+                        <Bot className="h-3.5 w-3.5 text-cyan-300" />
+                      ) : (
+                        <span
+                          className="h-2.5 w-2.5 rounded-full"
+                          style={{ backgroundColor: p.avatar_color }}
+                        />
+                      )}
+                      <span>
+                        {p.name}
+                        {idx === 0 && !isBot ? ' (Host)' : ''}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setSelectedPlayers((prev) => prev.filter((x) => x.id !== p.id))}
+                        className="rounded-full p-1 text-zinc-300/80 hover:bg-black/30 hover:text-rose-300"
+                        aria-label={`${p.name} entfernen`}
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </span>
+                  );
+                })}
               </div>
             )}
 
@@ -542,7 +668,11 @@ export function MatchSetup({
                 type="button"
                 onClick={() => {
                   setIsSingleDevice(false);
-                  setSelectedPlayers((prev) => (prev.length > 0 ? [prev[0]] : []));
+                  setSelectedPlayers((prev) => {
+                    const humans = prev.filter((p) => !isBotPlayerId(p.id));
+                    const bots = prev.filter((p) => isBotPlayerId(p.id));
+                    return [...(humans.length > 0 ? [humans[0]] : []), ...bots].slice(0, 4);
+                  });
                 }}
                 className={`flex min-h-[60px] items-center gap-2 rounded-2xl border p-2.5 text-left transition ${
                   !isSingleDevice

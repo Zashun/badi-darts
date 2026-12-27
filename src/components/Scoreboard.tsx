@@ -1,4 +1,5 @@
-import { Trophy, Target, Sparkles } from 'lucide-react';
+import { Bot, Trophy, Target, Sparkles } from 'lucide-react';
+import { isBotPlayerId } from '../game/bot';
 import { getCheckoutAlternatives } from '../game/checkouts';
 import { CRICKET_TARGETS, formatDartLabel } from '../game/constants';
 import { useAppSettings } from '../services/settings';
@@ -85,10 +86,14 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
               >
                 <div className="flex items-center justify-between gap-1">
                   <div className="flex min-w-0 items-center gap-1.5">
-                    <span
-                      className="h-2.5 w-2.5 shrink-0 rounded-full"
-                      style={{ backgroundColor: p.player.avatar_color }}
-                    />
+                    {isBotPlayerId(p.player.id) ? (
+                      <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                    ) : (
+                      <span
+                        className="h-2.5 w-2.5 shrink-0 rounded-full"
+                        style={{ backgroundColor: p.player.avatar_color }}
+                      />
+                    )}
                     <span className="truncate text-xs font-bold text-zinc-100 sm:text-sm">
                       {p.player.name}
                     </span>
@@ -110,37 +115,40 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                   >
                     {x.remaining}
                   </span>
-                  <div className="text-right leading-tight">
-                    <span className="inline-block rounded-md border border-white/10 bg-black/35 px-1.5 py-0.5 font-mono text-xs font-extrabold text-emerald-300 tabular-nums">
-                      Ø {p.stats.average3Dart.toFixed(1)}
-                    </span>
-                    <span className="mt-0.5 block font-mono text-[10px] text-zinc-400 tabular-nums">
-                      {p.stats.dartsThrown} Darts
+                  <div className="flex flex-col items-end gap-1 text-right leading-tight">
+                    <div className="flex flex-wrap items-center justify-end gap-1">
+                      <span className="inline-block rounded-md border border-white/10 bg-black/35 px-1.5 py-0.5 font-mono text-xs font-extrabold text-emerald-300 tabular-nums">
+                        Ø {p.stats.average3Dart.toFixed(1)}
+                      </span>
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-xs font-extrabold tabular-nums ${
+                          x.lastVisitWasBust
+                            ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/35'
+                            : x.lastVisitSum !== null
+                              ? 'bg-sky-500/20 text-sky-200 ring-1 ring-sky-400/35'
+                              : 'bg-white/[0.06] text-zinc-400 ring-1 ring-white/10'
+                        }`}
+                      >
+                        <span className="font-sans text-[10px] font-semibold opacity-85">
+                          Letzte:
+                        </span>
+                        {lastText}
+                      </span>
+                    </div>
+                    <span className="block font-mono text-[10px] text-zinc-400 tabular-nums">
+                      {p.stats.dartsThrown} Darts · {p.stats.totalPointsScored} Pkt
                     </span>
                   </div>
                 </div>
 
-                {/* Last round score directly in player badge + optional status flags */}
-                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 border-t border-white/10 pt-1.5">
-                  <span
-                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
-                      x.lastVisitWasBust
-                        ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/35'
-                        : 'bg-white/[0.06] text-zinc-200 ring-1 ring-white/10'
-                    }`}
-                  >
-                    <span className="font-sans text-[10px] font-semibold text-zinc-400">
-                      Letzte:
-                    </span>
-                    {lastText}
-                  </span>
-
-                  {!x.hasOpened && (
+                {/* Optional Double-In status flag */}
+                {!x.hasOpened && (
+                  <div className="mt-1.5 flex items-center border-t border-white/10 pt-1.5">
                     <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
                       Double In offen
                     </span>
-                  )}
-                </div>
+                  </div>
+                )}
 
                 {/* Compact Live Checkout Suggestion per player card */}
                 {showCheckout && !isActive && (
@@ -288,11 +296,14 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                   >
                     <div className="flex flex-col items-center">
                       <span
-                        className={`truncate text-xs font-extrabold ${
+                        className={`inline-flex items-center gap-1 truncate text-xs font-extrabold ${
                           isActive ? 'text-emerald-300' : 'text-zinc-200'
                         }`}
                       >
-                        {p.player.name}
+                        {isBotPlayerId(p.player.id) && (
+                          <Bot className="h-3 w-3 shrink-0 text-cyan-300" />
+                        )}
+                        <span className="truncate">{p.player.name}</span>
                       </span>
                       <span className="tabular-nums text-sm font-black text-white">
                         {p.cricket?.points ?? 0}
@@ -360,10 +371,14 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
           >
             <div className="flex items-center justify-between gap-1">
               <div className="flex min-w-0 items-center gap-1.5">
-                <span
-                  className="h-2.5 w-2.5 shrink-0 rounded-full"
-                  style={{ backgroundColor: p.player.avatar_color }}
-                />
+                {isBotPlayerId(p.player.id) ? (
+                  <Bot className="h-3.5 w-3.5 shrink-0 text-cyan-300" />
+                ) : (
+                  <span
+                    className="h-2.5 w-2.5 shrink-0 rounded-full"
+                    style={{ backgroundColor: p.player.avatar_color }}
+                  />
+                )}
                 <span className="truncate text-xs font-bold text-zinc-100">{p.player.name}</span>
               </div>
               {atc.currentTarget === null ? (
