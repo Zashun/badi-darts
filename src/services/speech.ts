@@ -1,7 +1,6 @@
 import { getGermanDartSpeech } from '../game/constants';
 import type { Multiplier, ThrowEvent } from '../types/darts';
-
-const MUTE_STORAGE_KEY = 'badi_darts_muted';
+import { getAppSettings, updateAppSettings } from './settings';
 
 let unlocked = false;
 let cachedGermanVoice: SpeechSynthesisVoice | null = null;
@@ -11,21 +10,11 @@ function canSpeak(): boolean {
 }
 
 export function isSpeechMuted(): boolean {
-  if (typeof window === 'undefined') return false;
-  try {
-    return window.localStorage.getItem(MUTE_STORAGE_KEY) === 'true';
-  } catch {
-    return false;
-  }
+  return !getAppSettings().voiceEnabled;
 }
 
 export function setSpeechMuted(muted: boolean): void {
-  if (typeof window === 'undefined') return;
-  try {
-    window.localStorage.setItem(MUTE_STORAGE_KEY, muted ? 'true' : 'false');
-  } catch {
-    // Ignore storage errors
-  }
+  updateAppSettings({ voiceEnabled: !muted });
   if (muted && canSpeak()) {
     window.speechSynthesis.cancel();
   }
@@ -62,11 +51,10 @@ export function unlockSpeech(): void {
 }
 
 function speakText(text: string, priority = false): void {
-  if (!canSpeak() || isSpeechMuted() || !text.trim()) return;
+  const settings = getAppSettings();
+  if (!canSpeak() || !settings.voiceEnabled || settings.volume <= 0.01 || !text.trim()) return;
   try {
-    if (priority) {
-      window.speechSynthesis.cancel();
-    } else if (window.speechSynthesis.speaking) {
+    if (priority || window.speechSynthesis.speaking) {
       window.speechSynthesis.cancel();
     }
 
@@ -74,6 +62,7 @@ function speakText(text: string, priority = false): void {
     utterance.lang = 'de-DE';
     utterance.rate = 1.05;
     utterance.pitch = 1.0;
+    utterance.volume = Math.min(1, Math.max(0, settings.volume));
 
     const voice = getGermanVoice();
     if (voice) utterance.voice = voice;
@@ -147,4 +136,9 @@ export function announceChatMessage(senderName: string, text: string): void {
   const cleanName = senderName.replace(/\d/g, '').trim();
   const phrase = cleanName ? `${cleanName} sagt: ${cleanText}` : cleanText;
   speakText(phrase, false);
+}
+
+export function announceTestPhrase(): void {
+  unlockSpeech();
+  speakText('BaDi Darts bereit. Einhundertachtzig!', true);
 }

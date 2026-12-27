@@ -1,12 +1,17 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import { ActiveMatchView } from './components/ActiveMatchView';
+import { BottomNav } from './components/BottomNav';
 import { Header, type AppTab } from './components/Header';
 import { HistoryView } from './components/HistoryView';
+import { HomeView } from './components/HomeView';
+import { LiveMatchesView } from './components/LiveMatchesView';
 import { JoinLobbyView, WaitingLobbyView } from './components/LobbyView';
 import { MatchDetailView } from './components/MatchDetailView';
 import { MatchSetup } from './components/MatchSetup';
 import { PinGate } from './components/PinGate';
+import { SettingsView } from './components/SettingsView';
+import { formatMatchModeLabel } from './game/engine';
 import { useMatchSync } from './hooks/useMatchSync';
 import {
   checkDeviceAccess,
@@ -14,8 +19,9 @@ import {
   type DeviceAccessState,
 } from './services/access';
 import { registerPwaAutoUpdate } from './services/pwa';
-import { getMatchBundle } from './services/repository';
-import { isSpeechMuted, setSpeechMuted, unlockSpeech } from './services/speech';
+import { getMatchBundle, listMatchHistory } from './services/repository';
+import { useAppSettings } from './services/settings';
+import { unlockSpeech } from './services/speech';
 import type { MatchBundle } from './types/darts';
 
 const LOCAL_PLAYER_KEY = 'badi_darts_local_player_id';
@@ -67,9 +73,26 @@ function loadActiveSession(): SavedSession | null {
   return null;
 }
 
+function getTabTitle(tab: AppTab): string {
+  switch (tab) {
+    case 'home':
+      return 'BaDi Darts';
+    case 'setup':
+      return 'Spiel erstellen';
+    case 'join':
+      return 'Lobby beitreten';
+    case 'live':
+      return 'Live-Matches';
+    case 'history':
+      return 'Historie';
+    case 'settings':
+      return 'Einstellungen';
+  }
+}
+
 export function App() {
-  const [activeTab, setActiveTab] = useState<AppTab>('play');
-  const [muted, setMuted] = useState(() => isSpeechMuted());
+  const [settings, updateSettings] = useAppSettings();
+  const [activeTab, setActiveTab] = useState<AppTab>('home');
   const [localPlayerId, setLocalPlayerId] = useState<string | null>(() => {
     try {
       return window.localStorage.getItem(LOCAL_PLAYER_KEY);
@@ -85,11 +108,12 @@ export function App() {
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
   const [accessState, setAccessState] = useState<'checking' | DeviceAccessState>('checking');
   const [exitHintVisible, setExitHintVisible] = useState(false);
+  const [liveCount, setLiveCount] = useState(0);
 
   const matchSync = useMatchSync(activeMatchId);
 
   const matchActiveRef = useRef(false);
-  const activeTabRef = useRef<AppTab>('play');
+  const activeTabRef = useRef<AppTab>('home');
   const selectedBundleRef = useRef<MatchBundle | null>(null);
   const exitGuardArmedRef = useRef(false);
   const exitTimerRef = useRef<number | null>(null);
@@ -118,6 +142,31 @@ export function App() {
       active = false;
     };
   }, []);
+
+  // Load live match count badge for Home & BottomNav
+  useEffect(() => {
+    if (accessState !== 'approved' && accessState !== 'local') return;
+    if (activeMatchId) return;
+    const deviceUid = getCurrentDeviceUid();
+    let cancelled = false;
+    listMatchHistory(25)
+      .then((list) => {
+        if (cancelled) return;
+        const count = list.filter((b) => {
+          const ongoing = b.match.status === 'playing' || b.match.status === 'lobby';
+          if (!ongoing) return false;
+          const mine =
+            b.match.host_device_uid === deviceUid ||
+            b.match.participant_device_uids?.includes(deviceUid);
+          return mine || b.match.is_live_public !== false;
+        }).length;
+        setLiveCount(count);
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [accessState, activeTab, activeMatchId]);
 
   // Register PWA auto-update
   useEffect(() => {
@@ -175,29 +224,25 @@ export function App() {
 
   // Double-back-to-exit & back-to-home navigation guard for mobile PWAs
   useEffect(() => {
-    // Push an initial guard state so the first Back press on Home is intercepted
     window.history.replaceState({ badiGuard: 'root' }, '');
     window.history.pushState({ badiGuard: 'home' }, '');
 
     const onPopState = () => {
-      // 1. If viewing a Match Detail in History -> go back to History list
       if (selectedBundleRef.current) {
         setSelectedHistoryBundle(null);
         window.history.pushState({ badiGuard: 'sub' }, '');
         return;
       }
 
-      // 2. If inside a Match/Lobby or on Join/History tab -> navigate to Startseite ("Spielen")
-      if (matchActiveRef.current || activeTabRef.current !== 'play') {
+      if (matchActiveRef.current || activeTabRef.current !== 'home') {
         setActiveMatchId(null);
         setIsSpectator(false);
         setSelectedHistoryBundle(null);
-        setActiveTab('play');
+        setActiveTab('home');
         window.history.pushState({ badiGuard: 'home' }, '');
         return;
       }
 
-      // 3. Already on Startseite ("Spielen") -> require double-back within 2.5s to close app
       if (!exitGuardArmedRef.current) {
         exitGuardArmedRef.current = true;
         setExitHintVisible(true);
@@ -205,11 +250,9 @@ export function App() {
         exitTimerRef.current = window.setTimeout(() => {
           exitGuardArmedRef.current = false;
           setExitHintVisible(false);
-          // Re-arm guard if user did not press back a second time
           window.history.pushState({ badiGuard: 'home' }, '');
         }, 2500);
       }
-      // If exitGuardArmedRef.current is already true, do NOT pushState -> browser closes PWA
     };
 
     window.addEventListener('popstate', onPopState);
@@ -237,9 +280,7 @@ export function App() {
 
   const handleToggleMute = () => {
     unlockSpeech();
-    const next = !muted;
-    setMuted(next);
-    setSpeechMuted(next);
+    updateSettings({ voiceEnabled: !settings.voiceEnabled });
   };
 
   const handleExitMatch = () => {
@@ -247,7 +288,7 @@ export function App() {
     setActiveMatchId(null);
     setIsSpectator(false);
     setSelectedHistoryBundle(null);
-    setActiveTab('play');
+    setActiveTab('home');
   };
 
   const handleTabChange = (tab: AppTab) => {
@@ -256,9 +297,21 @@ export function App() {
     setIsSpectator(false);
     setSelectedHistoryBundle(null);
     setActiveTab(tab);
-    if (tab !== 'play') {
+    if (tab !== 'home') {
       window.history.pushState({ badiGuard: tab }, '');
     }
+  };
+
+  const handleHeaderBack = () => {
+    if (selectedHistoryBundle) {
+      setSelectedHistoryBundle(null);
+      return;
+    }
+    if (activeMatchId) {
+      handleExitMatch();
+      return;
+    }
+    handleTabChange('home');
   };
 
   const inLobbyWaiting =
@@ -267,7 +320,7 @@ export function App() {
     matchSync.match.status === 'lobby' &&
     !isSpectator;
 
-  const inActiveMatch = activeMatchId && !inLobbyWaiting;
+  const inActiveMatch = Boolean(activeMatchId && !inLobbyWaiting);
 
   const deviceUid = getCurrentDeviceUid();
   const isHost = Boolean(
@@ -276,11 +329,11 @@ export function App() {
 
   if (accessState === 'checking') {
     return (
-      <div className="flex min-h-dvh flex-col items-center justify-center gap-3 bg-zinc-950 text-zinc-400">
+      <div className="glass-backdrop flex min-h-dvh flex-col items-center justify-center gap-3 text-zinc-300">
         <img
           src="./logo.png"
           alt="BaDi Darts"
-          className="h-14 w-14 rounded-2xl object-cover opacity-90 ring-1 ring-emerald-500/30"
+          className="h-16 w-16 rounded-2xl object-cover shadow-[0_0_28px_rgba(16,185,129,0.28)] ring-1 ring-emerald-400/40"
         />
         <span className="text-xs font-semibold tracking-wide">BaDi Darts wird geladen...</span>
       </div>
@@ -291,34 +344,47 @@ export function App() {
     return <PinGate onUnlocked={() => setAccessState('approved')} />;
   }
 
+  const headerTitle = inLobbyWaiting
+    ? 'Live-Lobby'
+    : inActiveMatch && matchSync.match
+      ? formatMatchModeLabel(matchSync.match)
+      : selectedHistoryBundle
+        ? 'Match-Details'
+        : getTabTitle(activeTab);
+
+  const showHeaderBack = Boolean(inActiveMatch || inLobbyWaiting || selectedHistoryBundle || activeTab !== 'home');
+
   return (
-    <div className="min-h-dvh bg-zinc-950 text-zinc-50">
+    <div className="glass-backdrop min-h-dvh text-zinc-50">
       {applyUpdate && (
-        <div className="fixed bottom-4 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border border-emerald-400/50 bg-zinc-900/95 px-4 py-2 text-xs font-bold text-emerald-300 shadow-2xl backdrop-blur-md">
+        <div className="glass-panel fixed bottom-20 left-1/2 z-50 flex -translate-x-1/2 items-center gap-2 rounded-full border-emerald-400/50 px-4 py-2 text-xs font-bold text-emerald-300 shadow-2xl">
           <span>Neue Version verfügbar</span>
           <button
             type="button"
             onClick={() => applyUpdate()}
-            className="flex min-h-[30px] items-center gap-1 rounded-full bg-emerald-500 px-3 text-[11px] font-black text-zinc-950 active:scale-95"
+            className="flex min-h-[30px] items-center gap-1 rounded-full bg-emerald-400 px-3 text-[11px] font-black text-zinc-950 active:scale-95"
           >
             <RefreshCw className="h-3 w-3" />
-            Jetzt aktualisieren
+            Aktualisieren
           </button>
         </div>
       )}
 
       {exitHintVisible && (
-        <div className="fixed bottom-6 left-1/2 z-50 -translate-x-1/2 rounded-full border border-zinc-700 bg-zinc-900/95 px-4 py-2 text-xs font-bold text-zinc-100 shadow-2xl backdrop-blur-md">
+        <div className="glass-panel fixed bottom-20 left-1/2 z-50 -translate-x-1/2 rounded-full px-4 py-2 text-xs font-bold text-zinc-100 shadow-2xl">
           Nochmals Zurück drücken zum Schließen
         </div>
       )}
 
       <Header
-        activeTab={activeTab}
-        onTabChange={handleTabChange}
-        muted={muted}
+        title={headerTitle}
+        showBack={showHeaderBack}
+        onBack={handleHeaderBack}
+        onLogoClick={() => handleTabChange('home')}
+        onOpenSettings={activeTab !== 'settings' ? () => handleTabChange('settings') : undefined}
+        muted={!settings.voiceEnabled}
         onToggleMute={handleToggleMute}
-        compact={Boolean(inActiveMatch)}
+        compact={inActiveMatch}
         realtimeStatus={matchSync.realtimeStatus}
       />
 
@@ -353,10 +419,18 @@ export function App() {
               clearActiveSession();
               setActiveMatchId(null);
               setIsSpectator(false);
-              setActiveTab('play');
+              setActiveTab('setup');
             }}
           />
-        ) : activeTab === 'play' ? (
+        ) : activeTab === 'home' ? (
+          <HomeView
+            liveCount={liveCount}
+            onCreateMatch={() => handleTabChange('setup')}
+            onJoinLobby={() => handleTabChange('join')}
+            onOpenLive={() => handleTabChange('live')}
+            onOpenHistory={() => handleTabChange('history')}
+          />
+        ) : activeTab === 'setup' ? (
           <MatchSetup
             currentLocalPlayerId={localPlayerId}
             onLocalPlayerSelected={handleSelectLocalPlayer}
@@ -369,6 +443,13 @@ export function App() {
             onLocalPlayerSelected={handleSelectLocalPlayer}
             onJoinedMatch={(id, spectator) => openMatch(id, spectator)}
           />
+        ) : activeTab === 'live' ? (
+          <LiveMatchesView
+            onOpenMatch={(id, spectator) => openMatch(id, spectator)}
+            onCreateMatch={() => handleTabChange('setup')}
+          />
+        ) : activeTab === 'settings' ? (
+          <SettingsView />
         ) : selectedHistoryBundle ? (
           <MatchDetailView
             bundle={selectedHistoryBundle}
@@ -394,6 +475,15 @@ export function App() {
           />
         )}
       </main>
+
+      {/* Persistent Bottom Navigation (hidden during active match to protect keypad thumb-zone) */}
+      {!inActiveMatch && (
+        <BottomNav
+          activeTab={activeTab}
+          onTabChange={handleTabChange}
+          liveCount={liveCount}
+        />
+      )}
     </div>
   );
 }

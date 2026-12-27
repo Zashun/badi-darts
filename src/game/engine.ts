@@ -17,11 +17,15 @@ import { CRICKET_TARGETS, calculateScoreValue, normalizeMultiplier } from './con
 
 function defaultX01Settings(settings: MatchRecord['settings']): X01Settings {
   const s = settings as Partial<X01Settings>;
+  const validLegs =
+    s.legsToWin === 2 || s.legsToWin === 3 || s.legsToWin === 4 || s.legsToWin === 5
+      ? s.legsToWin
+      : 1;
   return {
     startScore: s.startScore === 301 || s.startScore === 701 ? s.startScore : 501,
     inMode: s.inMode === 'double' ? 'double' : 'single',
     outMode: s.outMode === 'single' || s.outMode === 'master' ? s.outMode : 'double',
-    legsToWin: s.legsToWin === 2 || s.legsToWin === 3 || s.legsToWin === 5 ? s.legsToWin : 1,
+    legsToWin: validLegs,
   };
 }
 
@@ -134,9 +138,11 @@ export function computeMatchState(
 
   const cricketMarks = new Map<string, Record<number, number>>();
   const cricketPoints = new Map<string, number>();
+  const cricketLastVisitPoints = new Map<string, number | null>();
 
   const atcIndex = new Map<string, number>();
   const atcCompleted = new Map<string, number[]>();
+  const atcLastVisitHits = new Map<string, number | null>();
 
   for (const mp of orderedMatchPlayers) {
     statsMap.set(mp.player_id, createEmptyStats(mp, atcTargets.length));
@@ -147,8 +153,10 @@ export function computeMatchState(
     x01LastVisitBust.set(mp.player_id, false);
     cricketMarks.set(mp.player_id, createFreshCricketMarks());
     cricketPoints.set(mp.player_id, 0);
+    cricketLastVisitPoints.set(mp.player_id, null);
     atcIndex.set(mp.player_id, 0);
     atcCompleted.set(mp.player_id, []);
+    atcLastVisitHits.set(mp.player_id, null);
   }
 
   let currentLeg = 1;
@@ -386,6 +394,7 @@ export function computeMatchState(
 
       if (won) {
         stats.totalPointsScored += visitEffectivePoints;
+        cricketLastVisitPoints.set(pid, visitEffectivePoints);
         pushVisitGroup(
           currentVisitThrows,
           currentLeg,
@@ -399,6 +408,7 @@ export function computeMatchState(
         winnerId = pid;
       } else if (currentVisitThrows.length === 3) {
         stats.totalPointsScored += visitEffectivePoints;
+        cricketLastVisitPoints.set(pid, visitEffectivePoints);
         pushVisitGroup(
           currentVisitThrows,
           currentLeg,
@@ -428,6 +438,7 @@ export function computeMatchState(
       }
 
       if (hit && idx + 1 >= atcTargets.length) {
+        atcLastVisitHits.set(pid, visitEffectivePoints);
         pushVisitGroup(
           currentVisitThrows,
           currentLeg,
@@ -440,6 +451,7 @@ export function computeMatchState(
         isFinished = true;
         winnerId = pid;
       } else if (currentVisitThrows.length === 3) {
+        atcLastVisitHits.set(pid, visitEffectivePoints);
         pushVisitGroup(
           currentVisitThrows,
           currentLeg,
@@ -525,6 +537,7 @@ export function computeMatchState(
           ? {
               marks: { ...(cricketMarks.get(pid) ?? createFreshCricketMarks()) },
               points: cricketPoints.get(pid) ?? 0,
+              lastVisitPoints: cricketLastVisitPoints.get(pid) ?? null,
             }
           : undefined,
       atc:
@@ -534,6 +547,7 @@ export function computeMatchState(
               currentTarget: atcTargets[atcIdx] ?? null,
               totalTargets: atcTargets.length,
               completedTargets: [...(atcCompleted.get(pid) ?? [])],
+              lastVisitHits: atcLastVisitHits.get(pid) ?? null,
             }
           : undefined,
     };
@@ -655,13 +669,16 @@ export function evaluateNextThrow(
 export function formatMatchModeLabel(match: MatchRecord): string {
   if (match.mode === 'x01') {
     const s = defaultX01Settings(match.settings);
-    const outLabel = s.outMode === 'double' ? 'DO' : s.outMode === 'master' ? 'MO' : 'SO';
-    const inLabel = s.inMode === 'double' ? 'DI/' : '';
-    return `${s.startScore} ${inLabel}${outLabel}`;
+    const inLabel = s.inMode === 'double' ? 'Double In' : 'Single In';
+    const outLabel =
+      s.outMode === 'double' ? 'Double Out' : s.outMode === 'master' ? 'Master Out' : 'Single Out';
+    const bestOf = s.legsToWin * 2 - 1;
+    const legLabel = s.legsToWin > 1 ? ` · Best of ${bestOf}` : '';
+    return `${s.startScore} ${inLabel} / ${outLabel}${legLabel}`;
   }
   if (match.mode === 'cricket') {
     const s = defaultCricketSettings(match.settings);
-    return s.variant === 'cut_throat' ? 'Cricket Cut-Throat' : 'Cricket';
+    return s.variant === 'cut_throat' ? 'Cricket Cut-Throat' : 'Cricket Standard';
   }
   const s = defaultAtcSettings(match.settings);
   return s.includeBull ? 'Around the Clock + Bull' : 'Around the Clock';

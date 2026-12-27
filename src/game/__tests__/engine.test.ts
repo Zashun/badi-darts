@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeMatchState, evaluateNextThrow } from '../engine';
+import { computeMatchState, evaluateNextThrow, formatMatchModeLabel } from '../engine';
 import {
   decomposeVisitScore,
   getCheckoutAlternatives,
@@ -238,6 +238,16 @@ describe('X01 Rules & Checkouts', () => {
 
     expect(getCheckoutAlternatives(40, 1, 'double')).toEqual([['D20']]);
     expect(getCheckoutAlternatives(159, 3, 'double')).toEqual([]);
+  });
+
+  it('formats In/Out modes and Best of 7 consistently', () => {
+    const { match } = makeMatch('x01', {
+      startScore: 501,
+      inMode: 'single',
+      outMode: 'double',
+      legsToWin: 4,
+    });
+    expect(formatMatchModeLabel(match)).toBe('501 Single In / Double Out · Best of 7');
   });
 
   it('decomposes Numpad visit scores and rejects impossible totals', () => {

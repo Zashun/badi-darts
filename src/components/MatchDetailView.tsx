@@ -110,7 +110,7 @@ export function MatchDetailView({
   };
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 pb-20 sm:px-5">
+    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 pb-24 sm:px-5">
       <div className="flex items-center justify-between gap-2">
         <button
           type="button"
@@ -143,7 +143,7 @@ export function MatchDetailView({
         <div className="space-y-4 lg:col-span-5">
           {/* Re-join / Abort controls ONLY for authorized host/participant devices */}
       {isOngoing && canParticipate && (
-        <div className="space-y-3 rounded-2xl border border-emerald-500/35 bg-zinc-900 p-4">
+        <div className="glass-card space-y-3 rounded-3xl border-emerald-400/35 p-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <span className="block text-[11px] font-black uppercase tracking-wider text-amber-300">
@@ -234,7 +234,7 @@ export function MatchDetailView({
         </div>
       )}
 
-      <div className="rounded-2xl border border-zinc-800 bg-zinc-900 p-4">
+      <div className="glass-card rounded-3xl p-4">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <span className="text-xs font-bold uppercase tracking-wider text-emerald-400">
@@ -359,7 +359,7 @@ export function MatchDetailView({
         </div>
 
         {/* Throw-by-throw log */}
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4 lg:col-span-7">
+        <div className="glass-card rounded-3xl p-4 lg:col-span-7">
         <h2 className="mb-3 text-xs font-bold uppercase tracking-wider text-zinc-400">
           Wurf-für-Wurf-Verlauf ({state.activeThrows.length} Darts)
         </h2>

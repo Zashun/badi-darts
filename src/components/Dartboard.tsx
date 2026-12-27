@@ -21,6 +21,7 @@ interface DartboardProps {
   interactive?: boolean;
   compactHeader?: boolean;
   maxWidthClass?: string;
+  animationsEnabled?: boolean;
 }
 
 function polarToCartesian(cx: number, cy: number, r: number, angleDeg: number) {
@@ -59,6 +60,7 @@ export function Dartboard({
   interactive = false,
   compactHeader = true,
   maxWidthClass = 'max-w-[270px] sm:max-w-[320px] lg:max-w-[380px]',
+  animationsEnabled = true,
 }: DartboardProps) {
   const sectors = useMemo(() => {
     return DARTBOARD_ORDER.map((value, idx) => {
@@ -138,7 +140,7 @@ export function Dartboard({
         <button
           type="button"
           onClick={onToggleOpen}
-          className="mb-1 flex min-h-[34px] items-center gap-2 rounded-full border border-zinc-800 bg-zinc-900/90 px-3 py-1 text-xs font-semibold text-zinc-200 transition hover:border-zinc-700 hover:bg-zinc-800"
+          className="glass-key mb-1 flex min-h-[36px] items-center gap-2 rounded-full px-3 py-1 text-xs font-semibold text-zinc-200 transition"
         >
           <Target className="h-3.5 w-3.5 text-emerald-400" />
           <span>{isOpen ? 'Scheibe einklappen' : 'Scheibe anzeigen'}</span>
@@ -307,22 +309,36 @@ export function Dartboard({
                       <motion.circle
                         cx={hitPos.x}
                         cy={hitPos.y}
-                        initial={{ r: 3, opacity: 0.95 }}
+                        initial={{ r: 3, opacity: animationsEnabled ? 0.95 : 0 }}
                         animate={{ r: 28, opacity: 0 }}
                         exit={{ opacity: 0 }}
-                        transition={{ duration: 0.55, delay: 0.14, ease: 'easeOut' }}
+                        transition={{
+                          duration: animationsEnabled ? 0.55 : 0,
+                          delay: animationsEnabled ? 0.14 : 0,
+                          ease: 'easeOut',
+                        }}
                         fill="none"
                         stroke={lastAnimatedDart.segment === 0 ? '#f43f5e' : '#facc15'}
                         strokeWidth="3"
                       />
                       <motion.g
-                        initial={{
-                          x: hitPos.x + (hitPos.x >= BOARD_CENTER ? 90 : -90),
-                          y: hitPos.y + 120,
-                          scale: 2.1,
-                          opacity: 0,
-                          rotate: hitPos.x >= BOARD_CENTER ? -25 : 25,
-                        }}
+                        initial={
+                          animationsEnabled
+                            ? {
+                                x: hitPos.x + (hitPos.x >= BOARD_CENTER ? 90 : -90),
+                                y: hitPos.y + 120,
+                                scale: 2.1,
+                                opacity: 0,
+                                rotate: hitPos.x >= BOARD_CENTER ? -25 : 25,
+                              }
+                            : {
+                                x: hitPos.x,
+                                y: hitPos.y,
+                                scale: 1,
+                                opacity: 1,
+                                rotate: 0,
+                              }
+                        }
                         animate={{
                           x: hitPos.x,
                           y: hitPos.y,
@@ -330,12 +346,16 @@ export function Dartboard({
                           opacity: 1,
                           rotate: 0,
                         }}
-                        transition={{
-                          type: 'spring',
-                          stiffness: 420,
-                          damping: 26,
-                          mass: 0.7,
-                        }}
+                        transition={
+                          animationsEnabled
+                            ? {
+                                type: 'spring',
+                                stiffness: 420,
+                                damping: 26,
+                                mass: 0.7,
+                              }
+                            : { duration: 0 }
+                        }
                       >
                         {/* Dart shadow + flight + tip */}
                         <line

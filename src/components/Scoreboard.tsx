@@ -9,7 +9,7 @@ interface ScoreboardProps {
 
 function CricketMarkBadge({ marks }: { marks: number }) {
   if (marks <= 0) {
-    return <span className="text-zinc-700">—</span>;
+    return <span className="text-zinc-600">—</span>;
   }
   if (marks === 1) {
     return <span className="text-base font-black text-amber-300">/</span>;
@@ -18,7 +18,7 @@ function CricketMarkBadge({ marks }: { marks: number }) {
     return <span className="text-base font-black text-sky-300">✕</span>;
   }
   return (
-    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-emerald-400 text-[11px] font-black text-emerald-400">
+    <span className="inline-flex h-6 w-6 items-center justify-center rounded-full border-2 border-emerald-400 text-[11px] font-black text-emerald-300">
       ○
     </span>
   );
@@ -53,20 +53,25 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
         : [];
 
     return (
-      <div className="space-y-2">
+      <div className="space-y-2.5">
         <div className={`grid gap-2 ${gridCols}`}>
           {players.map((p) => {
             const isActive = !matchState.isFinished && p.player.id === currentTurnPlayerId;
             const x = p.x01!;
             const showCheckout = x.checkoutSuggestion && x.checkoutSuggestion.length > 0;
+            const lastText = x.lastVisitWasBust
+              ? 'BUST'
+              : x.lastVisitSum !== null
+                ? String(x.lastVisitSum)
+                : '—';
 
             return (
               <div
                 key={p.player.id}
-                className={`relative overflow-hidden rounded-2xl border p-2.5 transition-all sm:p-3 ${
+                className={`glass-card relative overflow-hidden rounded-2xl p-2.5 transition-all sm:p-3 ${
                   isActive
-                    ? 'border-emerald-400/80 bg-zinc-900 shadow-[0_0_24px_rgba(16,185,129,0.22)]'
-                    : 'border-zinc-800 bg-zinc-900/70'
+                    ? 'border-emerald-400/70 bg-emerald-500/[0.08] shadow-[0_0_26px_rgba(16,185,129,0.24)]'
+                    : 'border-white/10'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -79,43 +84,57 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                       {p.player.name}
                     </span>
                   </div>
-                  {x01Settings.legsToWin > 1 && (
-                    <span className="shrink-0 rounded-md bg-zinc-800 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 tabular-nums">
-                      L{x.legsWon}/{x01Settings.legsToWin}
-                    </span>
-                  )}
-                </div>
-
-                <div className="mt-1 flex items-baseline justify-between gap-1">
-                  <span
-                    className={`tabular-nums text-4xl font-black tracking-tight sm:text-5xl ${
-                      isActive ? 'text-white' : 'text-zinc-300'
-                    }`}
-                  >
-                    {x.remaining}
-                  </span>
-                  <div className="text-right leading-tight">
-                    <span className="inline-block rounded-md bg-zinc-950/90 px-1.5 py-0.5 font-mono text-xs font-extrabold text-emerald-300 ring-1 ring-zinc-800 tabular-nums">
-                      Ø {p.stats.average3Dart.toFixed(1)}
-                    </span>
-                    <span className="mt-0.5 block font-mono text-[10px] text-zinc-400 tabular-nums">
-                      {p.stats.dartsThrown} Darts
-                    </span>
-                    {!x.hasOpened && (
-                      <span className="mt-0.5 inline-block rounded bg-amber-500/20 px-1 text-[9px] font-bold text-amber-300">
-                        DI offen
-                      </span>
-                    )}
-                    {x.lastVisitWasBust && (
-                      <span className="mt-0.5 inline-block rounded bg-rose-500/20 px-1 text-[9px] font-bold text-rose-300">
-                        BUST
+                  <div className="flex shrink-0 items-center gap-1">
+                    {x01Settings.legsToWin > 1 && (
+                      <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 tabular-nums ring-1 ring-amber-400/30">
+                        L{x.legsWon}/{x01Settings.legsToWin}
                       </span>
                     )}
                   </div>
                 </div>
 
-                {/* Live Checkout Suggestion */}
-                {showCheckout && (
+                <div className="mt-1 flex items-baseline justify-between gap-1">
+                  <span
+                    className={`tabular-nums text-4xl font-black tracking-tight sm:text-5xl ${
+                      isActive ? 'text-white' : 'text-zinc-200'
+                    }`}
+                  >
+                    {x.remaining}
+                  </span>
+                  <div className="text-right leading-tight">
+                    <span className="inline-block rounded-md border border-white/10 bg-black/35 px-1.5 py-0.5 font-mono text-xs font-extrabold text-emerald-300 tabular-nums">
+                      Ø {p.stats.average3Dart.toFixed(1)}
+                    </span>
+                    <span className="mt-0.5 block font-mono text-[10px] text-zinc-400 tabular-nums">
+                      {p.stats.dartsThrown} Darts
+                    </span>
+                  </div>
+                </div>
+
+                {/* Last round score directly in player badge + optional status flags */}
+                <div className="mt-1.5 flex flex-wrap items-center justify-between gap-1 border-t border-white/10 pt-1.5">
+                  <span
+                    className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 font-mono text-[11px] font-extrabold tabular-nums ${
+                      x.lastVisitWasBust
+                        ? 'bg-rose-500/20 text-rose-300 ring-1 ring-rose-500/35'
+                        : 'bg-white/[0.06] text-zinc-200 ring-1 ring-white/10'
+                    }`}
+                  >
+                    <span className="font-sans text-[10px] font-semibold text-zinc-400">
+                      Letzte:
+                    </span>
+                    {lastText}
+                  </span>
+
+                  {!x.hasOpened && (
+                    <span className="rounded bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-bold text-amber-300">
+                      Double In offen
+                    </span>
+                  )}
+                </div>
+
+                {/* Compact Live Checkout Suggestion per player card */}
+                {showCheckout && !isActive && (
                   <div className="mt-1.5 flex flex-wrap items-center gap-1">
                     <span className="text-[9px] font-bold uppercase tracking-wider text-emerald-400">
                       CO:
@@ -123,7 +142,7 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                     {x.checkoutSuggestion!.map((step, idx) => (
                       <span
                         key={`${p.player.id}-co-${idx}`}
-                        className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[11px] font-extrabold text-emerald-300 ring-1 ring-emerald-500/40"
+                        className="rounded-md bg-emerald-500/20 px-1.5 py-0.5 font-mono text-[10px] font-extrabold text-emerald-300 ring-1 ring-emerald-400/35"
                       >
                         {step}
                       </span>
@@ -131,7 +150,7 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                   </div>
                 )}
 
-                {/* Active player's current 3 darts */}
+                {/* Active player's current 3 dart chips */}
                 {isActive && (
                   <div className="mt-2 flex items-center gap-1">
                     {[0, 1, 2].map((slot) => {
@@ -143,8 +162,8 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                             dart
                               ? dart.is_bust
                                 ? 'bg-rose-500/25 text-rose-300 ring-1 ring-rose-500/40'
-                                : 'bg-zinc-800 text-zinc-100 ring-1 ring-zinc-700'
-                              : 'border border-dashed border-zinc-700/80 text-zinc-600'
+                                : 'bg-white/10 text-white ring-1 ring-white/15'
+                              : 'border border-dashed border-white/15 text-zinc-500'
                           }`}
                         >
                           {dart ? formatDartLabel(dart.segment, dart.multiplier) : '•'}
@@ -160,15 +179,16 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
 
         {/* Prominent Checkout Recommendation Banner for active player */}
         {activeCheckoutRoutes.length > 0 && activePlayerState?.x01 && (
-          <div className="rounded-2xl border border-emerald-400/60 bg-gradient-to-r from-emerald-500/15 via-emerald-500/10 to-zinc-900/90 px-3 py-2.5 shadow-[0_0_24px_rgba(16,185,129,0.16)]">
+          <div className="glass-card rounded-2xl border-emerald-400/55 bg-gradient-to-r from-emerald-500/20 via-emerald-500/10 to-teal-950/50 px-3 py-2.5 shadow-[0_0_24px_rgba(16,185,129,0.2)]">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300">
                 <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
                 <span>
-                  Checkout · {activePlayerState.player.name} · Rest {activePlayerState.x01.remaining}
+                  Checkout · {activePlayerState.player.name} · Rest{' '}
+                  {activePlayerState.x01.remaining}
                 </span>
               </div>
-              <span className="rounded-md bg-zinc-950/70 px-1.5 py-0.5 text-[10px] font-bold text-zinc-300 tabular-nums">
+              <span className="rounded-md bg-black/35 px-1.5 py-0.5 text-[10px] font-bold text-zinc-200 tabular-nums">
                 {activeDartsLeft} {activeDartsLeft === 1 ? 'Dart' : 'Darts'}
               </span>
             </div>
@@ -176,8 +196,8 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {activeCheckoutRoutes[0].map((step, idx) => (
                 <div key={`primary-co-${idx}`} className="flex items-center gap-1.5">
-                  {idx > 0 && <span className="text-xs font-bold text-emerald-500/80">→</span>}
-                  <span className="rounded-lg bg-emerald-500 px-2.5 py-1 font-mono text-sm font-black text-zinc-950 shadow-sm sm:text-base">
+                  {idx > 0 && <span className="text-xs font-bold text-emerald-400/80">→</span>}
+                  <span className="rounded-lg bg-emerald-400 px-2.5 py-1 font-mono text-sm font-black text-zinc-950 shadow-sm sm:text-base">
                     {step}
                   </span>
                 </div>
@@ -185,10 +205,10 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
             </div>
 
             {activeCheckoutRoutes.length > 1 && (
-              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-500/20 pt-1.5 text-[11px] text-zinc-300">
+              <div className="mt-2 flex flex-wrap items-center gap-x-3 gap-y-1 border-t border-emerald-400/20 pt-1.5 text-[11px] text-zinc-200">
                 <span className="font-bold text-zinc-400">Alternativ:</span>
                 {activeCheckoutRoutes.slice(1).map((route, rIdx) => (
-                  <span key={`alt-co-${rIdx}`} className="font-mono font-bold text-emerald-200/90">
+                  <span key={`alt-co-${rIdx}`} className="font-mono font-bold text-emerald-200">
                     {route.join(' → ')}
                   </span>
                 ))}
@@ -203,9 +223,9 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
   if (match.mode === 'cricket') {
     const cricketSettings = match.settings as CricketSettings;
     return (
-      <div className="overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-900/90">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-3 py-1.5">
-          <span className="text-[11px] font-bold uppercase tracking-wider text-zinc-400">
+      <div className="glass-card overflow-hidden rounded-2xl">
+        <div className="flex items-center justify-between border-b border-white/10 px-3 py-1.5">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-300">
             Cricket {cricketSettings.variant === 'cut_throat' ? '· Cut-Throat' : '· Standard'}
           </span>
           <div className="flex items-center gap-1">
@@ -214,7 +234,7 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
               return (
                 <span
                   key={slot}
-                  className="inline-flex h-5 min-w-[30px] items-center justify-center rounded bg-zinc-800 px-1 font-mono text-[10px] font-bold text-zinc-200"
+                  className="inline-flex h-5 min-w-[30px] items-center justify-center rounded bg-white/10 px-1 font-mono text-[10px] font-bold text-zinc-100"
                 >
                   {dart ? formatDartLabel(dart.segment, dart.multiplier) : '·'}
                 </span>
@@ -225,14 +245,15 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
 
         <table className="w-full table-fixed text-center">
           <thead>
-            <tr className="border-b border-zinc-800/80 bg-zinc-950/60">
-              <th className="w-14 py-1.5 text-[11px] font-bold text-zinc-500">Feld</th>
+            <tr className="border-b border-white/10 bg-black/25">
+              <th className="w-14 py-1.5 text-[11px] font-bold text-zinc-400">Feld</th>
               {players.map((p) => {
                 const isActive = !matchState.isFinished && p.player.id === currentTurnPlayerId;
+                const lastPts = p.cricket?.lastVisitPoints ?? null;
                 return (
                   <th
                     key={p.player.id}
-                    className={`px-1 py-1.5 ${isActive ? 'bg-emerald-500/10' : ''}`}
+                    className={`px-1 py-1.5 ${isActive ? 'bg-emerald-500/15' : ''}`}
                   >
                     <div className="flex flex-col items-center">
                       <span
@@ -245,17 +266,20 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                       <span className="tabular-nums text-sm font-black text-white">
                         {p.cricket?.points ?? 0}
                       </span>
+                      <span className="font-mono text-[9px] font-bold text-zinc-400 tabular-nums">
+                        Letzte: {lastPts !== null ? `+${lastPts}` : '—'}
+                      </span>
                     </div>
                   </th>
                 );
               })}
             </tr>
           </thead>
-          <tbody className="divide-y divide-zinc-800/60">
+          <tbody className="divide-y divide-white/[0.06]">
             {CRICKET_TARGETS.map((target) => {
               const isDead = cricketClosedByAll[target];
               return (
-                <tr key={target} className={isDead ? 'bg-zinc-950/50 opacity-45' : ''}>
+                <tr key={target} className={isDead ? 'bg-black/30 opacity-45' : ''}>
                   <td className="py-1 text-xs font-black text-zinc-200 tabular-nums">
                     {target === 25 ? 'BULL' : target}
                   </td>
@@ -288,15 +312,19 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
         const atc = p.atc!;
         const progressPct = Math.round((atc.targetIndex / atc.totalTargets) * 100);
         const targetText =
-          atc.currentTarget === null ? 'FERTIG' : atc.currentTarget === 25 ? 'BULL' : String(atc.currentTarget);
+          atc.currentTarget === null
+            ? 'FERTIG'
+            : atc.currentTarget === 25
+              ? 'BULL'
+              : String(atc.currentTarget);
 
         return (
           <div
             key={p.player.id}
-            className={`rounded-2xl border p-2.5 transition-all ${
+            className={`glass-card rounded-2xl p-2.5 transition-all ${
               isActive
-                ? 'border-emerald-400/80 bg-zinc-900 shadow-[0_0_20px_rgba(16,185,129,0.2)]'
-                : 'border-zinc-800 bg-zinc-900/70'
+                ? 'border-emerald-400/70 bg-emerald-500/[0.08] shadow-[0_0_22px_rgba(16,185,129,0.22)]'
+                : 'border-white/10'
             }`}
           >
             <div className="flex items-center justify-between gap-1">
@@ -319,12 +347,15 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                 {atc.targetIndex}/{atc.totalTargets}
               </span>
             </div>
-            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-zinc-800">
+            <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-white/10">
               <div
-                className="h-full rounded-full bg-emerald-500 transition-all"
+                className="h-full rounded-full bg-emerald-400 transition-all"
                 style={{ width: `${progressPct}%` }}
               />
             </div>
+            <span className="mt-1.5 block font-mono text-[10px] font-bold text-zinc-300 tabular-nums">
+              Letzte: {atc.lastVisitHits !== null ? `${atc.lastVisitHits} Treffer` : '—'}
+            </span>
           </div>
         );
       })}

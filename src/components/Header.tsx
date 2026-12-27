@@ -1,11 +1,14 @@
-import { History, Play, Users, Volume2, VolumeX, Wifi, WifiOff } from 'lucide-react';
+import { ChevronLeft, Settings, Volume2, VolumeX } from 'lucide-react';
 import { isFirebaseConfigured } from '../services/firebase';
 
-export type AppTab = 'play' | 'join' | 'history';
+export type AppTab = 'home' | 'setup' | 'join' | 'live' | 'history' | 'settings';
 
 interface HeaderProps {
-  activeTab: AppTab;
-  onTabChange: (tab: AppTab) => void;
+  title: string;
+  showBack?: boolean;
+  onBack?: () => void;
+  onLogoClick: () => void;
+  onOpenSettings?: () => void;
   muted: boolean;
   onToggleMute: () => void;
   compact?: boolean;
@@ -13,8 +16,11 @@ interface HeaderProps {
 }
 
 export function Header({
-  activeTab,
-  onTabChange,
+  title,
+  showBack = false,
+  onBack,
+  onLogoClick,
+  onOpenSettings,
   muted,
   onToggleMute,
   compact = false,
@@ -23,114 +29,95 @@ export function Header({
   const isLive = isFirebaseConfigured && realtimeStatus === 'SUBSCRIBED';
 
   return (
-    <header className="pt-safe sticky top-0 z-30 border-b border-zinc-800/80 bg-zinc-950/95 backdrop-blur-md">
+    <header className="glass-panel pt-safe sticky top-0 z-30 border-x-0 border-t-0">
       <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2 sm:px-4">
-        <button
-          type="button"
-          onClick={() => onTabChange('play')}
-          className="flex items-center gap-2 text-left focus:outline-none"
-        >
-          <img
-            src="./logo.png"
-            alt="BaDi Darts Logo"
-            className="h-9 w-9 shrink-0 rounded-lg object-cover ring-1 ring-emerald-500/40"
-          />
-          <div className="leading-tight">
-            <span className="block text-sm font-black tracking-tight text-zinc-50 sm:text-base">
-              BaDi Darts
-            </span>
+        {/* Left: Back + Logo */}
+        <div className="flex min-w-0 items-center gap-1.5 sm:gap-2">
+          {showBack && onBack && (
+            <button
+              type="button"
+              onClick={onBack}
+              aria-label="Zurück"
+              className="flex min-h-[38px] items-center gap-0.5 rounded-xl border border-white/10 bg-white/5 px-2 text-xs font-bold text-zinc-200 transition hover:bg-white/10 active:scale-95"
+            >
+              <ChevronLeft className="h-4 w-4" />
+              <span className="hidden sm:inline">Zurück</span>
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={onLogoClick}
+            className="flex items-center gap-2 text-left focus:outline-none"
+          >
+            <img
+              src="./logo.png"
+              alt="BaDi Darts Logo"
+              className="h-8 w-8 shrink-0 rounded-lg object-cover ring-1 ring-emerald-400/40 sm:h-9 sm:w-9"
+            />
             {!compact && (
-              <span className="hidden items-center gap-1 text-[10px] font-medium text-zinc-400 sm:flex">
-                {isFirebaseConfigured ? (
-                  <>
-                    <Wifi className={`h-2.5 w-2.5 ${isLive ? 'text-emerald-400' : 'text-zinc-500'}`} />
-                    {isLive ? 'Firebase Live' : 'Firestore verbunden'}
-                  </>
-                ) : (
-                  <>
-                    <WifiOff className="h-2.5 w-2.5 text-amber-400" />
-                    Lokaler Modus (ohne Firebase)
-                  </>
-                )}
+              <span className="hidden text-sm font-black tracking-tight text-white sm:inline">
+                BaDi Darts
               </span>
             )}
-          </div>
-        </button>
+          </button>
+        </div>
 
-        {!compact && (
-          <nav className="flex items-center gap-1 rounded-xl bg-zinc-900 p-1 ring-1 ring-zinc-800" aria-label="Navigation">
-            <button
-              type="button"
-              onClick={() => onTabChange('play')}
-              className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition sm:px-3 ${
-                activeTab === 'play'
-                  ? 'bg-emerald-500 text-zinc-950 shadow-sm'
-                  : 'text-zinc-300 hover:bg-zinc-800'
-              }`}
-            >
-              <Play className="h-3.5 w-3.5" />
-              <span>Spielen</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onTabChange('join')}
-              className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition sm:px-3 ${
-                activeTab === 'join'
-                  ? 'bg-emerald-500 text-zinc-950 shadow-sm'
-                  : 'text-zinc-300 hover:bg-zinc-800'
-              }`}
-            >
-              <Users className="h-3.5 w-3.5" />
-              <span>Lobby</span>
-            </button>
-            <button
-              type="button"
-              onClick={() => onTabChange('history')}
-              className={`flex min-h-[36px] items-center gap-1.5 rounded-lg px-2.5 text-xs font-semibold transition sm:px-3 ${
-                activeTab === 'history'
-                  ? 'bg-emerald-500 text-zinc-950 shadow-sm'
-                  : 'text-zinc-300 hover:bg-zinc-800'
-              }`}
-            >
-              <History className="h-3.5 w-3.5" />
-              <span>Historie</span>
-            </button>
-          </nav>
-        )}
+        {/* Center: Page Title */}
+        <div className="min-w-0 flex-1 text-center">
+          <span className="block truncate text-sm font-black tracking-tight text-zinc-50 sm:text-base">
+            {title}
+          </span>
+        </div>
 
+        {/* Right: Live Pill, Mute Toggle, Settings Shortcut */}
         <div className="flex items-center gap-1.5">
-          {compact && (
+          <span
+            className={`hidden items-center gap-1.5 rounded-full px-2.5 py-1 text-[10px] font-bold uppercase tracking-wider sm:flex ${
+              isLive
+                ? 'border border-emerald-400/35 bg-emerald-500/15 text-emerald-300 shadow-[0_0_12px_rgba(16,185,129,0.2)]'
+                : isFirebaseConfigured
+                  ? 'border border-emerald-500/25 bg-emerald-500/10 text-emerald-300/80'
+                  : 'border border-white/10 bg-white/5 text-zinc-400'
+            }`}
+            title={isFirebaseConfigured ? `Firestore: ${realtimeStatus ?? 'bereit'}` : 'Lokaler Modus'}
+          >
             <span
-              className={`flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold uppercase tracking-wider ${
+              className={`h-1.5 w-1.5 rounded-full ${
                 isLive
-                  ? 'bg-emerald-500/15 text-emerald-400 ring-1 ring-emerald-500/30'
+                  ? 'animate-pulse bg-emerald-400'
                   : isFirebaseConfigured
-                    ? 'bg-amber-500/15 text-amber-300 ring-1 ring-amber-500/30'
-                    : 'bg-zinc-800 text-zinc-400 ring-1 ring-zinc-700'
+                    ? 'bg-emerald-400/70'
+                    : 'bg-zinc-500'
               }`}
-              title={isFirebaseConfigured ? `Firestore: ${realtimeStatus}` : 'Lokal gespeichert'}
-            >
-              <span
-                className={`h-1.5 w-1.5 rounded-full ${
-                  isLive ? 'bg-emerald-400 animate-pulse' : isFirebaseConfigured ? 'bg-amber-400' : 'bg-zinc-500'
-                }`}
-              />
-              {isLive ? 'Live' : isFirebaseConfigured ? 'Sync' : 'Lokal'}
-            </span>
-          )}
+            />
+            {isLive ? 'Live' : isFirebaseConfigured ? 'Online' : 'Lokal'}
+          </span>
+
           <button
             type="button"
             onClick={onToggleMute}
             aria-label={muted ? 'Sprachausgabe aktivieren' : 'Sprachausgabe stummschalten'}
             title={muted ? 'Ton an' : 'Stumm'}
-            className={`flex h-10 w-10 items-center justify-center rounded-xl border transition ${
+            className={`flex h-9 w-9 items-center justify-center rounded-xl border transition active:scale-95 sm:h-10 sm:w-10 ${
               muted
-                ? 'border-zinc-700 bg-zinc-900 text-zinc-500 hover:text-zinc-200'
-                : 'border-emerald-500/40 bg-emerald-500/15 text-emerald-400 hover:bg-emerald-500/25'
+                ? 'border-white/10 bg-white/5 text-zinc-500 hover:text-zinc-200'
+                : 'border-emerald-400/40 bg-emerald-500/15 text-emerald-300 shadow-[0_0_14px_rgba(16,185,129,0.18)]'
             }`}
           >
             {muted ? <VolumeX className="h-4 w-4" /> : <Volume2 className="h-4 w-4" />}
           </button>
+
+          {!compact && onOpenSettings && (
+            <button
+              type="button"
+              onClick={onOpenSettings}
+              aria-label="Einstellungen"
+              title="Einstellungen"
+              className="flex h-9 w-9 items-center justify-center rounded-xl border border-white/10 bg-white/5 text-zinc-300 transition hover:bg-white/10 hover:text-white active:scale-95 sm:hidden"
+            >
+              <Settings className="h-4 w-4" />
+            </button>
+          )}
         </div>
       </div>
     </header>

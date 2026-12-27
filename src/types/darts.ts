@@ -6,7 +6,7 @@ export interface X01Settings {
   startScore: 301 | 501 | 701;
   inMode: 'single' | 'double';
   outMode: 'single' | 'double' | 'master';
-  legsToWin: 1 | 2 | 3 | 5;
+  legsToWin: 1 | 2 | 3 | 4 | 5;
 }
 
 export interface CricketSettings {
@@ -111,6 +111,7 @@ export interface X01PlayerState {
 export interface CricketPlayerState {
   marks: Record<number, number>; // 0..3 for targets 20,19,18,17,16,15,25
   points: number;
+  lastVisitPoints: number | null;
 }
 
 export interface AroundTheClockPlayerState {
@@ -118,6 +119,7 @@ export interface AroundTheClockPlayerState {
   currentTarget: number | null; // null = finished
   totalTargets: number;
   completedTargets: number[];
+  lastVisitHits: number | null;
 }
 
 export interface PlayerMatchStats {

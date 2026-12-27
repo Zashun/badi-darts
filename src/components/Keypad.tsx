@@ -183,7 +183,7 @@ export function Keypad({
               type="button"
               disabled={disabled}
               onClick={() => handleDartPress(num)}
-              className="flex min-h-[58px] items-center justify-center rounded-xl border border-zinc-700/90 bg-zinc-900 text-xl font-black text-zinc-50 tabular-nums transition hover:bg-zinc-800 active:scale-[0.96] disabled:opacity-40"
+              className="glass-key flex min-h-[58px] items-center justify-center rounded-xl text-xl font-black text-zinc-50 tabular-nums transition active:scale-[0.96] disabled:opacity-40"
             >
               {multiplier === 2 ? `D${num}` : multiplier === 3 ? `T${num}` : num}
             </button>
@@ -316,7 +316,7 @@ export function Keypad({
                 type="button"
                 disabled={disabled}
                 onClick={() => handleDartPress(num)}
-                className="flex min-h-[48px] items-center justify-center rounded-xl border border-zinc-800 bg-zinc-900 text-base font-black text-zinc-50 tabular-nums transition hover:bg-zinc-800 active:scale-[0.95] disabled:opacity-40 sm:min-h-[52px] sm:text-lg md:min-h-[56px]"
+                className="glass-key flex min-h-[48px] items-center justify-center rounded-xl text-base font-black text-zinc-50 tabular-nums transition active:scale-[0.95] disabled:opacity-40 sm:min-h-[52px] sm:text-lg md:min-h-[56px]"
               >
                 {multiplier === 2 ? `D${num}` : multiplier === 3 ? `T${num}` : num}
               </button>
@@ -394,7 +394,7 @@ export function Keypad({
                 type="button"
                 disabled={disabled || isMidVisit}
                 onClick={() => appendDigit(digit)}
-                className="min-h-[50px] rounded-xl border border-zinc-800 bg-zinc-900 text-xl font-black text-zinc-50 tabular-nums active:scale-[0.96] disabled:opacity-35"
+                className="glass-key min-h-[50px] rounded-xl text-xl font-black text-zinc-50 tabular-nums active:scale-[0.96] disabled:opacity-35"
               >
                 {digit}
               </button>

@@ -87,3 +87,21 @@ export function registerPwaAutoUpdate(callbacks: PwaAutoUpdateCallbacks): () => 
     document.removeEventListener('visibilitychange', onVisibilityChange);
   };
 }
+
+export async function triggerManualPwaCheck(): Promise<'updating' | 'up-to-date' | 'unsupported'> {
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator)) {
+    return 'unsupported';
+  }
+  try {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!reg) return 'up-to-date';
+    await reg.update();
+    if (reg.waiting) {
+      reg.waiting.postMessage({ type: 'SKIP_WAITING' });
+      return 'updating';
+    }
+    return 'up-to-date';
+  } catch {
+    return 'up-to-date';
+  }
+}

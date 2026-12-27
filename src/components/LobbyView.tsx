@@ -108,7 +108,7 @@ export function JoinLobbyView({
   };
 
   return (
-    <div className="mx-auto max-w-xl space-y-4 px-3 py-5 sm:px-5">
+    <div className="mx-auto max-w-xl space-y-4 px-3 py-5 pb-24 sm:px-5">
       <div className="text-center">
         <h1 className="text-2xl font-black text-white">Live-Lobby beitreten</h1>
         <p className="mt-1 text-sm text-zinc-400">
@@ -123,13 +123,13 @@ export function JoinLobbyView({
           onChange={(e) => setCode(e.target.value.toUpperCase().slice(0, 6))}
           onKeyDown={(e) => e.key === 'Enter' && handleSearch()}
           placeholder="z.B. AB12CD"
-          className="min-h-[54px] flex-1 rounded-2xl border border-zinc-700 bg-zinc-900 px-4 text-center font-mono text-xl font-black tracking-[0.2em] text-white uppercase placeholder:text-zinc-600 focus:border-emerald-500 focus:outline-none"
+          className="glass-card min-h-[54px] flex-1 rounded-2xl px-4 text-center font-mono text-xl font-black tracking-[0.2em] text-white uppercase placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none"
         />
         <button
           type="button"
           onClick={() => handleSearch()}
           disabled={loading || code.trim().length < 4}
-          className="min-h-[54px] rounded-2xl bg-emerald-500 px-5 text-sm font-black text-zinc-950 active:scale-[0.97] disabled:opacity-40"
+          className="min-h-[54px] rounded-2xl bg-emerald-400 px-5 text-sm font-black text-zinc-950 shadow-[0_0_20px_rgba(52,211,153,0.3)] active:scale-[0.97] disabled:opacity-40"
         >
           Suchen
         </button>
@@ -142,7 +142,7 @@ export function JoinLobbyView({
       )}
 
       {foundBundle && (
-        <div className="space-y-4 rounded-2xl border border-zinc-800 bg-zinc-900/90 p-4">
+        <div className="glass-card space-y-4 rounded-3xl p-4 sm:p-5">
           <div className="flex items-center justify-between">
             <div>
               <span className="block text-xs font-bold uppercase tracking-wider text-emerald-400">
@@ -345,7 +345,7 @@ export function WaitingLobbyView({
       </button>
 
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2 md:items-start">
-        <div className="rounded-3xl border border-zinc-800 bg-zinc-900 p-5 text-center">
+        <div className="glass-card rounded-3xl p-5 text-center">
           <span className="text-xs font-bold uppercase tracking-widest text-emerald-400">
             {formatMatchModeLabel(match)}
           </span>
@@ -377,7 +377,7 @@ export function WaitingLobbyView({
         </div>
 
         <div className="space-y-4">
-          <div className="rounded-2xl border border-zinc-800 bg-zinc-900/80 p-4">
+          <div className="glass-card rounded-3xl p-4">
             <h2 className="mb-2 flex items-center gap-1.5 text-xs font-bold uppercase tracking-wider text-zinc-400">
               <Users className="h-4 w-4 text-emerald-400" />
               Verbundene Spieler ({matchPlayers.length})

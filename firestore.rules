@@ -68,7 +68,7 @@ rules_version = '2';
 //   - is_single_device: bool (required, immutable)
 //   - settings: map (required, immutable, validated per mode):
 //       - x01: { startScore: 301|501|701, inMode: 'single'|'double',
-//                outMode: 'single'|'double'|'master', legsToWin: 1|2|3|5 }
+//                outMode: 'single'|'double'|'master', legsToWin: 1|2|3|4|5 }
 //       - cricket: { variant: 'standard'|'cut_throat' }
 //       - around_the_clock: { includeBull: bool }
 //   - status: string (required, mutable via valid transitions, 'lobby' | 'playing' | 'finished')
@@ -350,7 +350,7 @@ service cloud.firestore {
                  settings.inMode in ['single', 'double'] &&
                  settings.outMode in ['single', 'double', 'master'] &&
                  settings.legsToWin is int &&
-                 settings.legsToWin in [1, 2, 3, 5]) ||
+                 settings.legsToWin in [1, 2, 3, 4, 5]) ||
                (mode == 'cricket' &&
                  hasExactFields(settings, ['variant']) &&
                  settings.variant in ['standard', 'cut_throat']) ||

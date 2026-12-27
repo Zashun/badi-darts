@@ -3,7 +3,7 @@ import { ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
 import { computeMatchState, formatMatchModeLabel } from '../game/engine';
 import { getCurrentDeviceUid } from '../services/access';
 import { listMatchHistory } from '../services/repository';
-import type { MatchBundle } from '../types/darts';
+import type { MatchBundle, X01Settings } from '../types/darts';
 
 interface HistoryViewProps {
   onSelectMatch: (bundle: MatchBundle) => void;
@@ -33,7 +33,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
   };
 
   useEffect(() => {
-    load();
+    void load();
   }, []);
 
   const isMyDeviceMatch = (b: MatchBundle) =>
@@ -53,9 +53,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
       return mine && (isPrivate || b.match.is_live_public === false);
     }
 
-    // Public views hide other users' private matches and non-public live matches
-    if (isPrivate && !mine) return false;
-    if (isPrivate) return false; // Own private matches live cleanly in the "Private Matches" tab
+    if (isPrivate) return false;
     if (liveHiddenForOthers) return false;
 
     if (filter === 'live') return isOngoing;
@@ -73,7 +71,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
     });
 
   return (
-    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 pb-20 sm:px-5">
+    <div className="mx-auto max-w-6xl space-y-4 px-3 py-4 pb-24 sm:px-5">
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-black text-white sm:text-2xl">
@@ -87,16 +85,16 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
         </div>
         <button
           type="button"
-          onClick={load}
-          className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-zinc-800 bg-zinc-900 px-3 text-xs font-bold text-zinc-300 hover:bg-zinc-800"
+          onClick={() => void load()}
+          className="glass-key flex min-h-[42px] items-center gap-1.5 rounded-xl px-3 text-xs font-bold text-zinc-200"
         >
           <RefreshCw className={`h-3.5 w-3.5 ${loading ? 'animate-spin' : ''}`} />
-          Aktualisieren
+          <span>Aktualisieren</span>
         </button>
       </div>
 
-      {/* Filter pills including dedicated Private Matches tab */}
-      <div className="grid grid-cols-4 gap-1 rounded-xl bg-zinc-900 p-1 ring-1 ring-zinc-800">
+      {/* Glass Filter Pills */}
+      <div className="glass-card grid grid-cols-4 gap-1 rounded-2xl p-1">
         {([
           { id: 'all', label: 'Alle' },
           { id: 'live', label: 'Live' },
@@ -107,8 +105,10 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`flex min-h-[38px] items-center justify-center gap-1 rounded-lg text-xs font-bold transition ${
-              filter === tab.id ? 'bg-emerald-500 text-zinc-950' : 'text-zinc-400 hover:text-zinc-100'
+            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-xl text-xs font-bold transition ${
+              filter === tab.id
+                ? 'bg-emerald-400 text-zinc-950 shadow-[0_0_14px_rgba(52,211,153,0.3)]'
+                : 'text-zinc-300 hover:bg-white/5 hover:text-white'
             }`}
           >
             {tab.id === 'private' && <Lock className="h-3 w-3" />}
@@ -124,102 +124,153 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
       )}
 
       {loading && items.length === 0 ? (
-        <div className="py-12 text-center text-sm text-zinc-500">Lade Spiele...</div>
+        <div className="glass-card rounded-2xl py-12 text-center text-sm text-zinc-400">
+          Lade Spiele...
+        </div>
       ) : filtered.length === 0 ? (
-        <div className="rounded-2xl border border-zinc-800 bg-zinc-900/60 py-12 text-center text-sm text-zinc-500">
+        <div className="glass-card rounded-2xl py-12 text-center text-sm text-zinc-400">
           {filter === 'private'
             ? 'Noch keine privaten Matches auf diesem Gerät.'
             : 'Keine Spiele in dieser Ansicht gefunden.'}
         </div>
       ) : (
-        <div className="grid grid-cols-1 gap-2.5 md:grid-cols-2 lg:gap-3">
+        <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {filtered.map((bundle) => {
             const state = computeMatchState(bundle.match, bundle.matchPlayers, bundle.throws);
             const isLive = bundle.match.status === 'playing' || bundle.match.status === 'lobby';
             const topAvg = Math.max(0, ...state.players.map((p) => p.stats.average3Dart));
+            const topMpr = Math.max(0, ...state.players.map((p) => p.stats.cricketMpr));
             const highVisit = Math.max(0, ...state.players.map((p) => p.stats.highestVisit));
             const highCheckout = Math.max(0, ...state.players.map((p) => p.stats.highestCheckout));
+            const isMultiLegX01 =
+              bundle.match.mode === 'x01' &&
+              (bundle.match.settings as Partial<X01Settings>).legsToWin !== undefined &&
+              ((bundle.match.settings as Partial<X01Settings>).legsToWin ?? 1) > 1;
 
             return (
               <button
                 key={bundle.match.id}
                 type="button"
                 onClick={() => onSelectMatch(bundle)}
-                className="flex w-full items-center justify-between gap-3 rounded-2xl border border-zinc-800 bg-zinc-900/80 p-3.5 text-left transition hover:border-zinc-700 hover:bg-zinc-900 active:scale-[0.99]"
+                className="glass-card flex w-full items-center justify-between gap-3 rounded-2xl p-4 text-left transition hover:border-emerald-400/40 hover:bg-white/[0.08] active:scale-[0.99]"
               >
-                <div className="min-w-0 flex-1 space-y-1.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-xs font-black text-emerald-400">
+                <div className="min-w-0 flex-1 space-y-2.5">
+                  {/* Header: Mode, rules, date, status badge */}
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="truncate text-[11px] font-black text-emerald-300">
                       {formatMatchModeLabel(bundle.match)}
                     </span>
-                    <span
-                      className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
-                        isLive
-                          ? 'bg-amber-500/20 text-amber-300 ring-1 ring-amber-500/30'
-                          : bundle.match.status === 'finished' && !state.winnerId
-                            ? 'bg-rose-500/15 text-rose-300 ring-1 ring-rose-500/30'
-                            : 'bg-zinc-800 text-zinc-400'
-                      }`}
-                    >
-                      {bundle.match.status === 'lobby'
-                        ? 'Lobby'
-                        : bundle.match.status === 'playing'
-                          ? 'Live'
-                          : state.winnerId
-                            ? 'Beendet'
-                            : 'Abgebrochen'}
-                    </span>
-                    {bundle.match.is_history_public === false && (
-                      <span className="inline-flex items-center gap-0.5 rounded-full bg-zinc-800 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
-                        <Lock className="h-2.5 w-2.5" />
-                        Privat
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-bold uppercase ${
+                          isLive
+                            ? 'border border-emerald-400/40 bg-emerald-500/20 text-emerald-300'
+                            : bundle.match.status === 'finished' && !state.winnerId
+                              ? 'border border-rose-500/35 bg-rose-500/15 text-rose-300'
+                              : 'border border-white/10 bg-white/5 text-zinc-300'
+                        }`}
+                      >
+                        {bundle.match.status === 'lobby'
+                          ? 'Lobby'
+                          : bundle.match.status === 'playing'
+                            ? 'Live'
+                            : state.winnerId
+                              ? 'Beendet'
+                              : 'Abgebrochen'}
                       </span>
-                    )}
-                    <span className="text-[11px] text-zinc-500">
-                      {formatDate(bundle.match.created_at)}
-                    </span>
-                  </div>
-
-                  <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
-                    {state.players.map((p) => {
-                      const isWinner = state.winnerId === p.player.id;
-                      return (
-                        <span
-                          key={p.player.id}
-                          className={`inline-flex items-center gap-1 text-sm font-bold ${
-                            isWinner ? 'text-amber-300' : 'text-zinc-200'
-                          }`}
-                        >
-                          {isWinner && <Trophy className="h-3.5 w-3.5 text-amber-400" />}
-                          <span>{p.player.name}</span>
-                          {bundle.match.mode === 'x01' && (
-                            <span className="font-mono text-xs font-normal text-zinc-400">
-                              (Ø {p.stats.average3Dart.toFixed(1)})
-                            </span>
-                          )}
+                      {bundle.match.is_history_public === false && (
+                        <span className="inline-flex items-center gap-0.5 rounded-full border border-white/10 bg-white/5 px-2 py-0.5 text-[10px] font-bold text-zinc-300">
+                          <Lock className="h-2.5 w-2.5" />
+                          Privat
                         </span>
-                      );
-                    })}
+                      )}
+                      <span className="text-[11px] text-zinc-400">
+                        {formatDate(bundle.match.created_at)}
+                      </span>
+                    </div>
                   </div>
 
+                  {/* Center: Players & Prominent Score */}
+                  {state.players.length === 2 ? (
+                    <div className="flex items-center justify-between gap-2 rounded-xl border border-white/10 bg-black/25 px-3 py-2">
+                      <span
+                        className={`flex min-w-0 items-center gap-1.5 truncate text-sm font-black ${
+                          state.winnerId === state.players[0].player.id
+                            ? 'text-amber-300'
+                            : 'text-zinc-100'
+                        }`}
+                      >
+                        {state.winnerId === state.players[0].player.id && (
+                          <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        )}
+                        <span className="truncate">{state.players[0].player.name}</span>
+                      </span>
+                      <span className="shrink-0 font-mono text-lg font-black text-white tabular-nums">
+                        {isMultiLegX01
+                          ? `${state.players[0].stats.legsWon} : ${state.players[1].stats.legsWon}`
+                          : bundle.match.mode === 'x01'
+                            ? `${state.players[0].x01?.remaining ?? 0} : ${state.players[1].x01?.remaining ?? 0}`
+                            : bundle.match.mode === 'cricket'
+                              ? `${state.players[0].cricket?.points ?? 0} : ${state.players[1].cricket?.points ?? 0}`
+                              : `${state.players[0].stats.atcProgress} : ${state.players[1].stats.atcProgress}`}
+                      </span>
+                      <span
+                        className={`flex min-w-0 items-center justify-end gap-1.5 truncate text-sm font-black ${
+                          state.winnerId === state.players[1].player.id
+                            ? 'text-amber-300'
+                            : 'text-zinc-100'
+                        }`}
+                      >
+                        <span className="truncate">{state.players[1].player.name}</span>
+                        {state.winnerId === state.players[1].player.id && (
+                          <Trophy className="h-3.5 w-3.5 shrink-0 text-amber-400" />
+                        )}
+                      </span>
+                    </div>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1">
+                      {state.players.map((p) => {
+                        const isWinner = state.winnerId === p.player.id;
+                        return (
+                          <span
+                            key={p.player.id}
+                            className={`inline-flex items-center gap-1 text-sm font-bold ${
+                              isWinner ? 'text-amber-300' : 'text-zinc-100'
+                            }`}
+                          >
+                            {isWinner && <Trophy className="h-3.5 w-3.5 text-amber-400" />}
+                            <span>{p.player.name}</span>
+                            {bundle.match.mode === 'x01' && (
+                              <span className="font-mono text-xs font-normal text-zinc-400">
+                                (Ø {p.stats.average3Dart.toFixed(1)})
+                              </span>
+                            )}
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
+
+                  {/* Footer: Compact stats */}
                   <div className="flex flex-wrap gap-x-3 gap-y-1 font-mono text-[11px] text-zinc-400 tabular-nums">
-                    <span className="text-zinc-300">
+                    <span className="text-zinc-200">
                       {state.totalRoundsPlayed}{' '}
                       {state.totalRoundsPlayed === 1 ? 'Runde' : 'Runden'}
                     </span>
                     {bundle.match.mode === 'x01' && (
                       <>
-                        <span>Max Ø {topAvg.toFixed(1)}</span>
+                        <span>Ø {topAvg.toFixed(1)}</span>
                         <span>Höchstpunktzahl {highVisit}</span>
                         {highCheckout > 0 && (
-                          <span className="text-emerald-400">CO {highCheckout}</span>
+                          <span className="font-bold text-emerald-300">CO {highCheckout}</span>
                         )}
                       </>
                     )}
+                    {bundle.match.mode === 'cricket' && <span>MPR {topMpr.toFixed(2)}</span>}
                   </div>
                 </div>
 
-                <ChevronRight className="h-5 w-5 shrink-0 text-zinc-600" />
+                <ChevronRight className="h-5 w-5 shrink-0 text-zinc-500" />
               </button>
             );
           })}

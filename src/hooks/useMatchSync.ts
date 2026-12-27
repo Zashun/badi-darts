@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { computeMatchState, evaluateNextThrow } from '../game/engine';
 import { decomposeVisitScore } from '../game/checkouts';
 import { triggerHaptic } from '../services/haptics';
+import { playSoundEffect } from '../services/sounds';
 import { announceSkippedVisit, announceThrow, announceVisitSum } from '../services/speech';
 import {
   getMatchBundle,
@@ -160,12 +161,16 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
           const ev = evalRes?.event;
           if (ev?.isMatchWon || ev?.isLegWon) {
             triggerHaptic('checkout');
+            playSoundEffect('checkout');
           } else if (ev?.isBust) {
             triggerHaptic('bust');
+            playSoundEffect('bust');
           } else if (ev?.is180) {
             triggerHaptic('ton80');
+            playSoundEffect('ton80');
           } else {
             triggerHaptic('hit');
+            playSoundEffect(incoming.segment === 0 ? 'miss' : 'hit');
           }
           announceThrow(incoming.segment, incoming.multiplier, ev);
         }
@@ -175,6 +180,7 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
         if (updated.is_undone && !localHandledUndoIdsRef.current.has(updated.id)) {
           localHandledUndoIdsRef.current.add(updated.id);
           triggerHaptic('undo');
+          playSoundEffect('undo');
         }
       },
       onStatusChange: (status) => {
@@ -218,14 +224,19 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
 
       if (event.isMatchWon || event.isLegWon) {
         triggerHaptic('checkout');
+        playSoundEffect('checkout');
       } else if (event.isBust) {
         triggerHaptic('bust');
+        playSoundEffect('bust');
       } else if (event.is180) {
         triggerHaptic('ton80');
+        playSoundEffect('ton80');
       } else if (multiplier === 3 || (segment === 25 && multiplier === 2)) {
         triggerHaptic('bonus');
+        playSoundEffect('bonus');
       } else {
         triggerHaptic('hit');
+        playSoundEffect(segment === 0 ? 'miss' : 'hit');
       }
       announceThrow(payload.segment, payload.multiplier, event);
 
@@ -321,12 +332,16 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
 
       if (finalEvent?.isMatchWon || finalEvent?.isLegWon) {
         triggerHaptic('checkout');
+        playSoundEffect('checkout');
       } else if (finalEvent?.isBust) {
         triggerHaptic('bust');
+        playSoundEffect('bust');
       } else if (finalEvent?.is180) {
         triggerHaptic('ton80');
+        playSoundEffect('ton80');
       } else {
         triggerHaptic('hit');
+        playSoundEffect(score === 0 ? 'miss' : 'hit');
       }
       announceVisitSum(score, finalEvent);
 
@@ -390,6 +405,7 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
       timestamp: Date.now(),
     });
     triggerHaptic('hit');
+    playSoundEffect('miss');
     announceSkippedVisit();
 
     const nextMatchUpdates: Partial<Pick<MatchRecord, 'status' | 'current_turn_player_id' | 'winner_id'>> = {
@@ -435,6 +451,7 @@ export function useMatchSync(matchId: string | null): UseMatchSyncResult {
 
     setThrows(updatedThrows);
     triggerHaptic('undo');
+    playSoundEffect('undo');
 
     const prevActive = recomputed.lastActiveThrow;
     setLastAnimatedDart(

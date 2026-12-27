@@ -78,8 +78,8 @@ export function PinGate({ onUnlocked }: PinGateProps) {
   }, [appendDigit, backspace, clear]);
 
   return (
-    <div className="flex min-h-dvh flex-col items-center justify-center bg-zinc-950 px-4 py-8 text-zinc-50">
-      <div className="w-full max-w-xs space-y-6">
+    <div className="glass-backdrop flex min-h-dvh flex-col items-center justify-center px-4 py-8 text-zinc-50">
+      <div className="glass-card w-full max-w-xs space-y-6 rounded-3xl p-6 shadow-2xl">
         <div className="flex flex-col items-center text-center">
           <img
             src="./logo.png"
@@ -130,7 +130,7 @@ export function PinGate({ onUnlocked }: PinGateProps) {
               type="button"
               disabled={checking}
               onClick={() => appendDigit(digit)}
-              className="flex min-h-[58px] items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 text-2xl font-black text-zinc-50 tabular-nums transition hover:bg-zinc-800 active:scale-[0.95] disabled:opacity-50"
+              className="glass-key flex min-h-[58px] items-center justify-center rounded-2xl text-2xl font-black text-zinc-50 tabular-nums transition active:scale-[0.95] disabled:opacity-50"
             >
               {digit}
             </button>
@@ -148,7 +148,7 @@ export function PinGate({ onUnlocked }: PinGateProps) {
             type="button"
             disabled={checking}
             onClick={() => appendDigit('0')}
-            className="flex min-h-[58px] items-center justify-center rounded-2xl border border-zinc-800 bg-zinc-900 text-2xl font-black text-zinc-50 tabular-nums transition hover:bg-zinc-800 active:scale-[0.95] disabled:opacity-50"
+            className="glass-key flex min-h-[58px] items-center justify-center rounded-2xl text-2xl font-black text-zinc-50 tabular-nums transition active:scale-[0.95] disabled:opacity-50"
           >
             0
           </button>

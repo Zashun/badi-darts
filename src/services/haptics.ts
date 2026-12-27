@@ -1,6 +1,9 @@
+import { getAppSettings } from './settings';
+
 export type HapticKind = 'hit' | 'bonus' | 'ton80' | 'bust' | 'checkout' | 'undo';
 
 export function triggerHaptic(kind: HapticKind): void {
+  if (!getAppSettings().hapticsEnabled) return;
   if (typeof navigator === 'undefined' || typeof navigator.vibrate !== 'function') {
     return;
   }
