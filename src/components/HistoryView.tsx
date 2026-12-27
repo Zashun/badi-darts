@@ -1,8 +1,9 @@
 import { useEffect, useState } from 'react';
 import { ChevronRight, Lock, RefreshCw, Trophy } from 'lucide-react';
-import { computeMatchState, formatMatchModeLabel } from '../game/engine';
+import { computeMatchState, formatMatchModeLabel, isMatchEffectivelyLive } from '../game/engine';
 import { getCurrentDeviceUid } from '../services/access';
 import { listMatchHistory } from '../services/repository';
+import { useAppSettings } from '../services/settings';
 import type { MatchBundle, X01Settings } from '../types/darts';
 
 interface HistoryViewProps {
@@ -12,6 +13,8 @@ interface HistoryViewProps {
 type HistoryFilter = 'all' | 'live' | 'finished' | 'private';
 
 export function HistoryView({ onSelectMatch }: HistoryViewProps) {
+  const [settings] = useAppSettings();
+  const isArena = settings.theme === 'pro_arena';
   const [items, setItems] = useState<MatchBundle[]>([]);
   const [filter, setFilter] = useState<HistoryFilter>('all');
   const [loading, setLoading] = useState(true);
@@ -46,7 +49,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
   const filtered = items.filter((b) => {
     const mine = isMyDeviceMatch(b);
     const isPrivate = b.match.is_history_public === false;
-    const isOngoing = b.match.status === 'playing' || b.match.status === 'lobby';
+    const isOngoing = isMatchEffectivelyLive(b.match, b.throws);
     const liveHiddenForOthers = isOngoing && b.match.is_live_public === false && !mine;
 
     if (filter === 'private') {
@@ -57,7 +60,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
     if (liveHiddenForOthers) return false;
 
     if (filter === 'live') return isOngoing;
-    if (filter === 'finished') return b.match.status === 'finished';
+    if (filter === 'finished') return !isOngoing;
     return true;
   });
 
@@ -93,8 +96,8 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
         </button>
       </div>
 
-      {/* Glass Filter Pills */}
-      <div className="glass-card grid grid-cols-4 gap-1 rounded-2xl p-1">
+      {/* Filter Pills */}
+      <div className={`glass-card grid grid-cols-4 gap-1 p-1 ${isArena ? 'rounded-lg' : 'rounded-2xl'}`}>
         {([
           { id: 'all', label: 'Alle' },
           { id: 'live', label: 'Live' },
@@ -105,9 +108,13 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`flex min-h-[40px] items-center justify-center gap-1 rounded-xl text-xs font-bold transition ${
+            className={`flex min-h-[40px] items-center justify-center gap-1 text-xs font-bold transition ${
+              isArena ? 'rounded-md uppercase tracking-wide' : 'rounded-xl'
+            } ${
               filter === tab.id
-                ? 'bg-emerald-400 text-zinc-950 shadow-[0_0_14px_rgba(52,211,153,0.3)]'
+                ? isArena
+                  ? 'bg-emerald-400 text-zinc-950'
+                  : 'bg-emerald-400 text-zinc-950 shadow-[0_0_14px_rgba(52,211,153,0.3)]'
                 : 'text-zinc-300 hover:bg-white/5 hover:text-white'
             }`}
           >
@@ -137,7 +144,7 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
         <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
           {filtered.map((bundle) => {
             const state = computeMatchState(bundle.match, bundle.matchPlayers, bundle.throws);
-            const isLive = bundle.match.status === 'playing' || bundle.match.status === 'lobby';
+            const isLive = isMatchEffectivelyLive(bundle.match, bundle.throws);
             const topAvg = Math.max(0, ...state.players.map((p) => p.stats.average3Dart));
             const topMpr = Math.max(0, ...state.players.map((p) => p.stats.cricketMpr));
             const highVisit = Math.max(0, ...state.players.map((p) => p.stats.highestVisit));

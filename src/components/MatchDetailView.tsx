@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ArrowLeft, Eye, FlagOff, Globe, Lock, Play, Trophy } from 'lucide-react';
+import { ArrowLeft, Eye, FlagOff, Globe, Lock, Play, ShieldAlert, Trophy } from 'lucide-react';
 import { formatDartLabel } from '../game/constants';
-import { computeMatchState, formatMatchModeLabel } from '../game/engine';
-import { getCurrentDeviceUid } from '../services/access';
-import { updateMatchStatus } from '../services/repository';
+import { computeMatchState, formatMatchModeLabel, isMatchEffectivelyLive } from '../game/engine';
+import { getCurrentDeviceUid, verifyClubPinForAdmin } from '../services/access';
+import { forceCloseMatch, updateMatchStatus } from '../services/repository';
 import { unlockSpeech } from '../services/speech';
 import type { MatchBundle, MatchRecord } from '../types/darts';
 
@@ -25,11 +25,14 @@ export function MatchDetailView({
   onMatchUpdated,
 }: MatchDetailViewProps) {
   const [confirmAbort, setConfirmAbort] = useState(false);
+  const [showAdminClose, setShowAdminClose] = useState(false);
+  const [adminPin, setAdminPin] = useState('');
+  const [adminError, setAdminError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
   const state = computeMatchState(bundle.match, bundle.matchPlayers, bundle.throws);
-  const isOngoing = bundle.match.status === 'playing' || bundle.match.status === 'lobby';
+  const isOngoing = isMatchEffectivelyLive(bundle.match, bundle.throws);
   const isAborted = bundle.match.status === 'finished' && !state.winnerId;
 
   const deviceUid = getCurrentDeviceUid();
@@ -57,11 +60,38 @@ export function MatchDetailView({
         current_turn_player_id: null,
         winner_id: null,
       };
-      await updateMatchStatus(bundle.match.id, updates);
+      await forceCloseMatch(bundle.match.id);
       onMatchUpdated({ ...bundle.match, ...updates });
       setConfirmAbort(false);
     } catch (err) {
       setActionError(
+        err instanceof Error ? err.message : 'Match konnte nicht beendet werden.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdminForceClose = async () => {
+    setAdminError(null);
+    setBusy(true);
+    try {
+      const check = await verifyClubPinForAdmin(adminPin);
+      if (!check.ok) {
+        setAdminError(check.error ?? 'Falscher Admin-/Club-PIN.');
+        return;
+      }
+      const updates = {
+        status: 'finished' as const,
+        current_turn_player_id: null,
+        winner_id: null,
+      };
+      await forceCloseMatch(bundle.match.id);
+      onMatchUpdated({ ...bundle.match, ...updates });
+      setShowAdminClose(false);
+      setAdminPin('');
+    } catch (err) {
+      setAdminError(
         err instanceof Error ? err.message : 'Match konnte nicht beendet werden.'
       );
     } finally {
@@ -205,6 +235,78 @@ export function MatchDetailView({
                   Ja, beenden
                 </button>
               </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {isOngoing && !canParticipate && (
+        <div className="glass-card space-y-3 rounded-3xl border-amber-400/35 p-4">
+          {!showAdminClose ? (
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <span className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-amber-300">
+                  <ShieldAlert className="h-3.5 w-3.5" />
+                  Admin-Option
+                </span>
+                <span className="text-xs text-zinc-400">
+                  Hängendes Live-Match eines anderen Geräts per PIN beenden.
+                </span>
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setAdminError(null);
+                  setShowAdminClose(true);
+                }}
+                className="flex min-h-[40px] items-center gap-1.5 rounded-xl border border-amber-400/45 bg-amber-500/15 px-3 text-xs font-bold text-amber-200 hover:bg-amber-500/25"
+              >
+                <FlagOff className="h-3.5 w-3.5" />
+                Admin: Match beenden (PIN)
+              </button>
+            </div>
+          ) : (
+            <div className="space-y-2.5">
+              <div className="flex items-center justify-between">
+                <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-amber-300">
+                  <ShieldAlert className="h-4 w-4" />
+                  Admin-/Club-PIN bestätigen
+                </span>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setShowAdminClose(false);
+                    setAdminPin('');
+                    setAdminError(null);
+                  }}
+                  className="text-xs font-bold text-zinc-400 hover:text-white"
+                >
+                  Abbrechen
+                </button>
+              </div>
+              <div className="flex gap-2">
+                <input
+                  type="password"
+                  inputMode="numeric"
+                  maxLength={6}
+                  value={adminPin}
+                  onChange={(e) => setAdminPin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                  onKeyDown={(e) => e.key === 'Enter' && void handleAdminForceClose()}
+                  placeholder="6-stelliger PIN"
+                  className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 font-mono text-sm tracking-widest text-white placeholder:tracking-normal placeholder:text-zinc-500 focus:border-amber-400 focus:outline-none"
+                />
+                <button
+                  type="button"
+                  disabled={busy || adminPin.length !== 6}
+                  onClick={() => void handleAdminForceClose()}
+                  className="min-h-[44px] rounded-xl bg-rose-500 px-4 text-xs font-black text-white disabled:opacity-40"
+                >
+                  Beenden
+                </button>
+              </div>
+              {adminError && (
+                <p className="text-xs font-semibold text-rose-400">{adminError}</p>
+              )}
             </div>
           )}
         </div>

@@ -1,6 +1,7 @@
 import { Trophy, Target, Sparkles } from 'lucide-react';
 import { getCheckoutAlternatives } from '../game/checkouts';
 import { CRICKET_TARGETS, formatDartLabel } from '../game/constants';
+import { useAppSettings } from '../services/settings';
 import type { CricketSettings, MatchState, X01Settings } from '../types/darts';
 
 interface ScoreboardProps {
@@ -25,6 +26,8 @@ function CricketMarkBadge({ marks }: { marks: number }) {
 }
 
 export function Scoreboard({ matchState }: ScoreboardProps) {
+  const [settings] = useAppSettings();
+  const isArena = settings.theme === 'pro_arena';
   const { match, players, currentTurnPlayerId, currentVisitThrows, cricketClosedByAll } = matchState;
 
   if (match.mode === 'x01') {
@@ -68,10 +71,16 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
             return (
               <div
                 key={p.player.id}
-                className={`glass-card relative overflow-hidden rounded-2xl p-2.5 transition-all sm:p-3 ${
+                className={`glass-card relative overflow-hidden p-2.5 transition-all sm:p-3 ${
+                  isArena ? 'rounded-lg' : 'rounded-2xl'
+                } ${
                   isActive
-                    ? 'border-emerald-400/70 bg-emerald-500/[0.08] shadow-[0_0_26px_rgba(16,185,129,0.24)]'
-                    : 'border-white/10'
+                    ? isArena
+                      ? 'border-2 border-emerald-400 bg-zinc-900'
+                      : 'border-emerald-400/70 bg-emerald-500/[0.08] shadow-[0_0_26px_rgba(16,185,129,0.24)]'
+                    : isArena
+                      ? 'border-zinc-800 bg-zinc-950'
+                      : 'border-white/10'
                 }`}
               >
                 <div className="flex items-center justify-between gap-1">
@@ -179,10 +188,20 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
 
         {/* Prominent Checkout Recommendation Banner for active player */}
         {activeCheckoutRoutes.length > 0 && activePlayerState?.x01 && (
-          <div className="glass-card rounded-2xl border-emerald-400/55 bg-gradient-to-r from-emerald-500/20 via-emerald-500/10 to-teal-950/50 px-3 py-2.5 shadow-[0_0_24px_rgba(16,185,129,0.2)]">
+          <div
+            className={`glass-card px-3 py-2.5 ${
+              isArena
+                ? 'rounded-lg border-amber-400/70 bg-amber-500/10'
+                : 'rounded-2xl border-emerald-400/55 bg-gradient-to-r from-emerald-500/20 via-emerald-500/10 to-teal-950/50 shadow-[0_0_24px_rgba(16,185,129,0.2)]'
+            }`}
+          >
             <div className="flex flex-wrap items-center justify-between gap-2">
-              <div className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-emerald-300">
-                <Sparkles className="h-3.5 w-3.5 text-emerald-400" />
+              <div
+                className={`flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider ${
+                  isArena ? 'text-amber-300' : 'text-emerald-300'
+                }`}
+              >
+                <Sparkles className={`h-3.5 w-3.5 ${isArena ? 'text-amber-400' : 'text-emerald-400'}`} />
                 <span>
                   Checkout · {activePlayerState.player.name} · Rest{' '}
                   {activePlayerState.x01.remaining}
@@ -196,8 +215,20 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
             <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
               {activeCheckoutRoutes[0].map((step, idx) => (
                 <div key={`primary-co-${idx}`} className="flex items-center gap-1.5">
-                  {idx > 0 && <span className="text-xs font-bold text-emerald-400/80">→</span>}
-                  <span className="rounded-lg bg-emerald-400 px-2.5 py-1 font-mono text-sm font-black text-zinc-950 shadow-sm sm:text-base">
+                  {idx > 0 && (
+                    <span
+                      className={`text-xs font-bold ${
+                        isArena ? 'text-amber-400' : 'text-emerald-400/80'
+                      }`}
+                    >
+                      →
+                    </span>
+                  )}
+                  <span
+                    className={`px-2.5 py-1 font-mono text-sm font-black text-zinc-950 shadow-sm sm:text-base ${
+                      isArena ? 'rounded-md bg-amber-400' : 'rounded-lg bg-emerald-400'
+                    }`}
+                  >
                     {step}
                   </span>
                 </div>

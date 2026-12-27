@@ -683,3 +683,47 @@ export function formatMatchModeLabel(match: MatchRecord): string {
   const s = defaultAtcSettings(match.settings);
   return s.includeBull ? 'Around the Clock + Bull' : 'Around the Clock';
 }
+
+export const STALE_MATCH_TIMEOUT_MS = 3 * 60 * 60 * 1000;
+
+/**
+ * Returns the latest activity timestamp (ms since epoch) of a match across
+ * match creation and all recorded throws.
+ */
+export function getMatchLastActivityMs(match: MatchRecord, throwsList: ThrowRecord[]): number {
+  const parsedCreated = Date.parse(match.created_at);
+  let lastMs = Number.isFinite(parsedCreated) ? parsedCreated : 0;
+  for (const t of throwsList) {
+    const ms = Date.parse(t.created_at);
+    if (Number.isFinite(ms) && ms > lastMs) {
+      lastMs = ms;
+    }
+  }
+  return lastMs;
+}
+
+/**
+ * Returns true if an open match (lobby/playing) has been inactive for at least 3 hours.
+ */
+export function isMatchStale(
+  match: MatchRecord,
+  throwsList: ThrowRecord[],
+  nowMs: number = Date.now()
+): boolean {
+  if (match.status !== 'playing' && match.status !== 'lobby') return false;
+  const lastMs = getMatchLastActivityMs(match, throwsList);
+  if (lastMs <= 0) return false;
+  return nowMs - lastMs >= STALE_MATCH_TIMEOUT_MS;
+}
+
+/**
+ * Returns true if a match is currently ongoing AND has recent activity (< 3h).
+ */
+export function isMatchEffectivelyLive(
+  match: MatchRecord,
+  throwsList: ThrowRecord[],
+  nowMs: number = Date.now()
+): boolean {
+  if (match.status !== 'playing' && match.status !== 'lobby') return false;
+  return !isMatchStale(match, throwsList, nowMs);
+}

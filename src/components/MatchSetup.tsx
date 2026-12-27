@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { AVATAR_COLORS } from '../game/constants';
 import { createMatch, createPlayer, listPlayers } from '../services/repository';
+import { useAppSettings } from '../services/settings';
 import { unlockSpeech } from '../services/speech';
 import type {
   AroundTheClockSettings,
@@ -39,6 +40,8 @@ export function MatchSetup({
   onLocalPlayerSelected,
   onMatchCreated,
 }: MatchSetupProps) {
+  const [appSettings] = useAppSettings();
+  const isArena = appSettings.theme === 'pro_arena';
   const [mode, setMode] = useState<GameMode>('x01');
   const [isSingleDevice, setIsSingleDevice] = useState(true);
 
@@ -189,13 +192,21 @@ export function MatchSetup({
                   key={item.id}
                   type="button"
                   onClick={() => setMode(item.id)}
-                  className={`flex min-h-[68px] flex-col items-center justify-center rounded-2xl border p-2 transition active:scale-[0.97] ${
+                  className={`flex min-h-[68px] flex-col items-center justify-center border p-2 transition active:scale-[0.97] ${
+                    isArena ? 'rounded-lg' : 'rounded-2xl'
+                  } ${
                     mode === item.id
-                      ? 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
-                      : 'border-white/10 bg-black/25 text-zinc-200 hover:bg-white/10'
+                      ? isArena
+                        ? 'border-amber-400/80 bg-zinc-900 text-amber-300'
+                        : 'border-emerald-400/70 bg-emerald-500/20 text-emerald-200 shadow-[0_0_20px_rgba(16,185,129,0.22)]'
+                      : isArena
+                        ? 'border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900'
+                        : 'border-white/10 bg-black/25 text-zinc-200 hover:bg-white/10'
                   }`}
                 >
-                  <span className="text-base font-black">{item.label}</span>
+                  <span className={`text-base font-black ${isArena ? 'uppercase tracking-wide' : ''}`}>
+                    {item.label}
+                  </span>
                   <span className="text-[10px] font-medium text-zinc-400">{item.desc}</span>
                 </button>
               ))}
@@ -239,10 +250,16 @@ export function MatchSetup({
                       key={opt.id}
                       type="button"
                       onClick={() => setInMode(opt.id)}
-                      className={`min-h-[48px] rounded-xl text-xs font-extrabold transition ${
+                      className={`min-h-[48px] text-xs font-extrabold transition ${
+                        isArena ? 'rounded-lg uppercase tracking-wide' : 'rounded-xl'
+                      } ${
                         inMode === opt.id
-                          ? 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.3)]'
-                          : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
+                          ? isArena
+                            ? 'bg-emerald-400 text-zinc-950'
+                            : 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.3)]'
+                          : isArena
+                            ? 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900'
+                            : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
                       }`}
                     >
                       {opt.label}
@@ -265,10 +282,16 @@ export function MatchSetup({
                       key={opt.id}
                       type="button"
                       onClick={() => setOutMode(opt.id)}
-                      className={`min-h-[48px] rounded-xl text-xs font-extrabold transition ${
+                      className={`min-h-[48px] text-xs font-extrabold transition ${
+                        isArena ? 'rounded-lg uppercase tracking-wide' : 'rounded-xl'
+                      } ${
                         outMode === opt.id
-                          ? 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.3)]'
-                          : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
+                          ? isArena
+                            ? 'bg-emerald-400 text-zinc-950'
+                            : 'bg-emerald-400 text-zinc-950 shadow-[0_0_16px_rgba(52,211,153,0.3)]'
+                          : isArena
+                            ? 'border border-zinc-800 bg-zinc-950 text-zinc-200 hover:bg-zinc-900'
+                            : 'border border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
                       }`}
                     >
                       {opt.label}
@@ -559,12 +582,16 @@ export function MatchSetup({
         </div>
       )}
 
-      {/* Wide Glowing Footer CTA */}
+      {/* Wide Footer CTA */}
       <button
         type="button"
         onClick={() => void handleStart()}
         disabled={creating}
-        className="flex min-h-[58px] w-full items-center justify-center gap-2 rounded-2xl bg-emerald-400 text-lg font-black text-zinc-950 shadow-[0_8px_32px_rgba(52,211,153,0.38)] transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50"
+        className={`flex min-h-[58px] w-full items-center justify-center gap-2 bg-emerald-400 text-lg font-black text-zinc-950 transition hover:bg-emerald-300 active:scale-[0.98] disabled:opacity-50 ${
+          isArena
+            ? 'rounded-lg uppercase tracking-wider'
+            : 'rounded-2xl shadow-[0_8px_32px_rgba(52,211,153,0.38)]'
+        }`}
       >
         <span>
           {creating

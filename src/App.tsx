@@ -11,7 +11,7 @@ import { MatchDetailView } from './components/MatchDetailView';
 import { MatchSetup } from './components/MatchSetup';
 import { PinGate } from './components/PinGate';
 import { SettingsView } from './components/SettingsView';
-import { formatMatchModeLabel } from './game/engine';
+import { formatMatchModeLabel, isMatchEffectivelyLive, isMatchStale } from './game/engine';
 import { useMatchSync } from './hooks/useMatchSync';
 import {
   checkDeviceAccess,
@@ -153,8 +153,7 @@ export function App() {
       .then((list) => {
         if (cancelled) return;
         const count = list.filter((b) => {
-          const ongoing = b.match.status === 'playing' || b.match.status === 'lobby';
-          if (!ongoing) return false;
+          if (!isMatchEffectivelyLive(b.match, b.throws)) return false;
           const mine =
             b.match.host_device_uid === deviceUid ||
             b.match.participant_device_uids?.includes(deviceUid);
@@ -203,7 +202,7 @@ export function App() {
 
     getMatchBundle(saved.matchId)
       .then((bundle) => {
-        if (!bundle || bundle.match.status === 'finished') {
+        if (!bundle || bundle.match.status === 'finished' || isMatchStale(bundle.match, bundle.throws)) {
           clearActiveSession();
           return;
         }
@@ -429,6 +428,7 @@ export function App() {
             onJoinLobby={() => handleTabChange('join')}
             onOpenLive={() => handleTabChange('live')}
             onOpenHistory={() => handleTabChange('history')}
+            onOpenSettings={() => handleTabChange('settings')}
           />
         ) : activeTab === 'setup' ? (
           <MatchSetup
@@ -443,13 +443,6 @@ export function App() {
             onLocalPlayerSelected={handleSelectLocalPlayer}
             onJoinedMatch={(id, spectator) => openMatch(id, spectator)}
           />
-        ) : activeTab === 'live' ? (
-          <LiveMatchesView
-            onOpenMatch={(id, spectator) => openMatch(id, spectator)}
-            onCreateMatch={() => handleTabChange('setup')}
-          />
-        ) : activeTab === 'settings' ? (
-          <SettingsView />
         ) : selectedHistoryBundle ? (
           <MatchDetailView
             bundle={selectedHistoryBundle}
@@ -466,6 +459,17 @@ export function App() {
               );
             }}
           />
+        ) : activeTab === 'live' ? (
+          <LiveMatchesView
+            onOpenMatch={(id, spectator) => openMatch(id, spectator)}
+            onOpenDetail={(bundle) => {
+              setSelectedHistoryBundle(bundle);
+              window.history.pushState({ badiGuard: 'detail' }, '');
+            }}
+            onCreateMatch={() => handleTabChange('setup')}
+          />
+        ) : activeTab === 'settings' ? (
+          <SettingsView />
         ) : (
           <HistoryView
             onSelectMatch={(bundle) => {

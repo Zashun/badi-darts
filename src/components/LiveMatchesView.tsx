@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
-import { Eye, Play, Radio, RefreshCw } from 'lucide-react';
-import { computeMatchState, formatMatchModeLabel } from '../game/engine';
+import { Eye, Play, Radio, RefreshCw, ShieldAlert } from 'lucide-react';
+import { computeMatchState, formatMatchModeLabel, isMatchEffectivelyLive } from '../game/engine';
 import { getCurrentDeviceUid } from '../services/access';
 import { listMatchHistory } from '../services/repository';
 import { unlockSpeech } from '../services/speech';
@@ -8,10 +8,15 @@ import type { MatchBundle } from '../types/darts';
 
 interface LiveMatchesViewProps {
   onOpenMatch: (matchId: string, asSpectator: boolean) => void;
+  onOpenDetail?: (bundle: MatchBundle) => void;
   onCreateMatch: () => void;
 }
 
-export function LiveMatchesView({ onOpenMatch, onCreateMatch }: LiveMatchesViewProps) {
+export function LiveMatchesView({
+  onOpenMatch,
+  onOpenDetail,
+  onCreateMatch,
+}: LiveMatchesViewProps) {
   const [items, setItems] = useState<MatchBundle[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -43,8 +48,7 @@ export function LiveMatchesView({ onOpenMatch, onCreateMatch }: LiveMatchesViewP
     );
 
   const liveMatches = items.filter((b) => {
-    const isOngoing = b.match.status === 'playing' || b.match.status === 'lobby';
-    if (!isOngoing) return false;
+    if (!isMatchEffectivelyLive(b.match, b.throws)) return false;
     return isMyDeviceMatch(b) || b.match.is_live_public !== false;
   });
 
@@ -174,6 +178,17 @@ export function LiveMatchesView({ onOpenMatch, onCreateMatch }: LiveMatchesViewP
                     >
                       <Eye className="h-4 w-4" />
                       Zuschauen (TV)
+                    </button>
+                  )}
+                  {!mine && onOpenDetail && (
+                    <button
+                      type="button"
+                      onClick={() => onOpenDetail(bundle)}
+                      className="glass-key flex min-h-[44px] items-center justify-center gap-1 rounded-xl px-3 text-xs font-bold text-amber-300 active:scale-[0.97]"
+                      title="Details / Admin beenden"
+                      aria-label="Details oder Admin-Beenden öffnen"
+                    >
+                      <ShieldAlert className="h-4 w-4" />
                     </button>
                   )}
                 </div>

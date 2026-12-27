@@ -1,10 +1,16 @@
 import { useEffect, useState } from 'react';
 
+export type AppTheme = 'glass' | 'pro_arena';
+
 export interface AppSettings {
+  theme: AppTheme;
   voiceEnabled: boolean;
   hapticsEnabled: boolean;
   soundEffectsEnabled: boolean;
-  volume: number; // 0.0 .. 1.0
+  volume: number; // 0.0 .. 2.0 (1.0 = 100%, up to 200% boost for Web Audio SFX)
+  preferredVoiceUri: string;
+  chatDisplayEnabled: boolean;
+  chatVoiceEnabled: boolean;
   wakeLockEnabled: boolean;
   animationsEnabled: boolean;
 }
@@ -13,15 +19,28 @@ const SETTINGS_KEY = 'badi_darts_settings_v1';
 const LEGACY_MUTE_KEY = 'badi_darts_muted';
 
 const DEFAULT_SETTINGS: AppSettings = {
+  theme: 'glass',
   voiceEnabled: true,
   hapticsEnabled: true,
   soundEffectsEnabled: true,
-  volume: 0.85,
+  volume: 1.0,
+  preferredVoiceUri: '',
+  chatDisplayEnabled: true,
+  chatVoiceEnabled: true,
   wakeLockEnabled: true,
   animationsEnabled: true,
 };
 
 const listeners = new Set<() => void>();
+
+export function applyThemeToDocument(theme: AppTheme): void {
+  if (typeof document === 'undefined') return;
+  document.documentElement.dataset.theme = theme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  if (meta) {
+    meta.setAttribute('content', theme === 'pro_arena' ? '#050708' : '#041214');
+  }
+}
 
 function readSettingsFromStorage(): AppSettings {
   if (typeof window === 'undefined') return DEFAULT_SETTINGS;
@@ -30,13 +49,20 @@ function readSettingsFromStorage(): AppSettings {
     if (raw) {
       const parsed = JSON.parse(raw) as Partial<AppSettings>;
       return {
+        theme: parsed.theme === 'pro_arena' ? 'pro_arena' : 'glass',
         voiceEnabled: parsed.voiceEnabled ?? DEFAULT_SETTINGS.voiceEnabled,
         hapticsEnabled: parsed.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,
         soundEffectsEnabled: parsed.soundEffectsEnabled ?? DEFAULT_SETTINGS.soundEffectsEnabled,
         volume:
-          typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 1
+          typeof parsed.volume === 'number' && parsed.volume >= 0 && parsed.volume <= 2
             ? parsed.volume
             : DEFAULT_SETTINGS.volume,
+        preferredVoiceUri:
+          typeof parsed.preferredVoiceUri === 'string'
+            ? parsed.preferredVoiceUri
+            : DEFAULT_SETTINGS.preferredVoiceUri,
+        chatDisplayEnabled: parsed.chatDisplayEnabled ?? DEFAULT_SETTINGS.chatDisplayEnabled,
+        chatVoiceEnabled: parsed.chatVoiceEnabled ?? DEFAULT_SETTINGS.chatVoiceEnabled,
         wakeLockEnabled: parsed.wakeLockEnabled ?? DEFAULT_SETTINGS.wakeLockEnabled,
         animationsEnabled: parsed.animationsEnabled ?? DEFAULT_SETTINGS.animationsEnabled,
       };
@@ -52,6 +78,7 @@ function readSettingsFromStorage(): AppSettings {
 }
 
 let cachedSettings: AppSettings = readSettingsFromStorage();
+applyThemeToDocument(cachedSettings.theme);
 
 export function getAppSettings(): AppSettings {
   return cachedSettings;
@@ -59,6 +86,9 @@ export function getAppSettings(): AppSettings {
 
 export function updateAppSettings(patch: Partial<AppSettings>): AppSettings {
   cachedSettings = { ...cachedSettings, ...patch };
+  if (patch.theme !== undefined) {
+    applyThemeToDocument(cachedSettings.theme);
+  }
   if (typeof window !== 'undefined') {
     try {
       window.localStorage.setItem(SETTINGS_KEY, JSON.stringify(cachedSettings));

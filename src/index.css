@@ -31,7 +31,9 @@
   }
 }
 
-/* Glass & Focus ambient backdrop with subtle dartboard rings */
+/* ============================================================================
+   Theme A: Glass & Focus (Dark Glassmorphism)
+   ============================================================================ */
 .glass-backdrop {
   background-color: #041214;
   background-image:
@@ -66,6 +68,44 @@
 
 .glass-key:hover {
   background: rgba(255, 255, 255, 0.1);
+}
+
+/* ============================================================================
+   Theme B: Pro-Arena / Tournament (High-Contrast OLED)
+   ============================================================================ */
+html[data-theme="pro_arena"],
+html[data-theme="pro_arena"] body,
+html[data-theme="pro_arena"] #root,
+html[data-theme="pro_arena"] .glass-backdrop {
+  --bg-deep: #050708;
+  background-color: #050708;
+  background-image: none;
+}
+
+html[data-theme="pro_arena"] .glass-card {
+  background: #111317;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border: 1px solid #27272a;
+  border-radius: 0.5rem;
+  box-shadow: none;
+}
+
+html[data-theme="pro_arena"] .glass-panel {
+  background: #090b0e;
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  border-color: #27272a;
+}
+
+html[data-theme="pro_arena"] .glass-key {
+  background: #18181b;
+  border: 1px solid #27272a;
+  border-radius: 0.5rem;
+}
+
+html[data-theme="pro_arena"] .glass-key:hover {
+  background: #27272a;
 }
 
 .tabular-nums {

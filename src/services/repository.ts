@@ -6,6 +6,7 @@ import {
   getDoc,
   getDocs,
   limit as fsLimit,
+  limitToLast,
   onSnapshot,
   orderBy,
   query,
@@ -16,6 +17,7 @@ import {
   where,
   writeBatch,
 } from 'firebase/firestore';
+import { isMatchStale } from '../game/engine';
 import { getCurrentDeviceUid } from './access';
 import { auth, db, isFirebaseConfigured } from './firebase';
 import type {
@@ -384,6 +386,18 @@ export async function updateMatchStatus(
   await updateDoc(doc(db, 'matches', matchId), updates);
 }
 
+/**
+ * Closes an open match (lobby/playing) strictly to finished/aborted with no winner.
+ * Supported for both modern and legacy matches via firestore.rules Path D.
+ */
+export async function forceCloseMatch(matchId: string): Promise<void> {
+  await updateMatchStatus(matchId, {
+    status: 'finished',
+    current_turn_player_id: null,
+    winner_id: null,
+  });
+}
+
 export async function insertThrows(rows: ThrowRecord[]): Promise<void> {
   if (rows.length === 0) return;
 
@@ -470,7 +484,22 @@ export async function listMatchHistory(maxItems = 40): Promise<MatchBundle[]> {
     })
   );
 
-  return bundles;
+  return bundles.map((bundle) => {
+    if (isMatchStale(bundle.match, bundle.throws)) {
+      // Permanently close abandoned (>3h inactive) matches in Firestore in the background
+      void forceCloseMatch(bundle.match.id).catch(() => {});
+      return {
+        ...bundle,
+        match: {
+          ...bundle.match,
+          status: 'finished' as const,
+          current_turn_player_id: null,
+          winner_id: null,
+        },
+      };
+    }
+    return bundle;
+  });
 }
 
 export interface MatchRealtimeCallbacks {
@@ -681,28 +710,36 @@ export function subscribeToChatMessages(
     return () => {};
   }
 
-  let initialLoaded = false;
+  let initialized = false;
+  const seenIds = new Set<string>();
 
   const q = query(
     collection(db, 'matches', matchId, 'chat_messages'),
     orderBy('created_at', 'asc'),
-    fsLimit(50)
+    limitToLast(50)
   );
 
   return onSnapshot(
     q,
     (snap) => {
       const all = snap.docs.map((d) => d.data() as ChatMessageRecord);
-      callbacks.onMessages(all);
 
-      if (initialLoaded) {
-        for (const change of snap.docChanges()) {
-          if (change.type === 'added') {
-            callbacks.onNewMessage(change.doc.data() as ChatMessageRecord);
-          }
+      if (!initialized) {
+        for (const msg of all) {
+          if (msg?.id) seenIds.add(msg.id);
+        }
+        initialized = true;
+        callbacks.onMessages(all);
+        return;
+      }
+
+      callbacks.onMessages(all);
+      for (const msg of all) {
+        if (msg?.id && !seenIds.has(msg.id)) {
+          seenIds.add(msg.id);
+          callbacks.onNewMessage(msg);
         }
       }
-      initialLoaded = true;
     },
     () => {
       // Ignore listener errors cleanly

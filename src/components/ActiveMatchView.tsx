@@ -21,6 +21,8 @@ import {
   Sun,
   Trophy,
   Undo2,
+  Volume2,
+  VolumeX,
   X,
 } from 'lucide-react';
 import { calculateScoreValue, formatDartLabel } from '../game/constants';
@@ -36,7 +38,7 @@ import {
   upsertSpectatorPresence,
 } from '../services/repository';
 import { useAppSettings } from '../services/settings';
-import { announceChatMessage, unlockSpeech } from '../services/speech';
+import { announceChatMessage, ensureSpeechAutoUnlock, unlockSpeech } from '../services/speech';
 import type { ChatMessageRecord } from '../types/darts';
 import { Dartboard } from './Dartboard';
 import { Keypad } from './Keypad';
@@ -60,7 +62,8 @@ export function ActiveMatchView({
   onOpenHistory,
   onRematch,
 }: ActiveMatchViewProps) {
-  const [settings] = useAppSettings();
+  const [settings, updateSettings] = useAppSettings();
+  const isArena = settings.theme === 'pro_arena';
   const {
     match,
     matchState,
@@ -82,6 +85,8 @@ export function ActiveMatchView({
   });
   const [historyOpen, setHistoryOpen] = useState(false);
   const [chatDrawerOpen, setChatDrawerOpen] = useState(false);
+  const [participantChatOpen, setParticipantChatOpen] = useState(false);
+  const [unreadChatCount, setUnreadChatCount] = useState(0);
   const [showShareModal, setShowShareModal] = useState(false);
   const [showHostControls, setShowHostControls] = useState(false);
   const [showAbortConfirm, setShowAbortConfirm] = useState(false);
@@ -106,6 +111,11 @@ export function ActiveMatchView({
 
   const bannerTimerRef = useRef<number | null>(null);
   const isHostDeviceRef = useRef(false);
+  const isEffectiveSpectatorRef = useRef(isSpectator);
+  const chatDisplayEnabledRef = useRef(settings.chatDisplayEnabled);
+  const chatVoiceEnabledRef = useRef(settings.chatVoiceEnabled);
+  const voiceEnabledRef = useRef(settings.voiceEnabled);
+  const participantChatOpenRef = useRef(false);
 
   const isAbortedEarly = Boolean(
     match && matchState && match.status === 'finished' && !matchState.isFinished
@@ -133,7 +143,26 @@ export function ActiveMatchView({
 
   useEffect(() => {
     isHostDeviceRef.current = isHostDevice;
-  }, [isHostDevice]);
+    isEffectiveSpectatorRef.current = effectiveSpectator;
+  }, [isHostDevice, effectiveSpectator]);
+
+  useEffect(() => {
+    chatDisplayEnabledRef.current = settings.chatDisplayEnabled;
+    chatVoiceEnabledRef.current = settings.chatVoiceEnabled;
+    voiceEnabledRef.current = settings.voiceEnabled;
+  }, [settings.chatDisplayEnabled, settings.chatVoiceEnabled, settings.voiceEnabled]);
+
+  useEffect(() => {
+    participantChatOpenRef.current = participantChatOpen;
+    if (participantChatOpen) {
+      setUnreadChatCount(0);
+    }
+  }, [participantChatOpen]);
+
+  // Unlock speech synthesis on first user tap (vital for auto-resumed tablet matches)
+  useEffect(() => {
+    ensureSpeechAutoUnlock();
+  }, []);
 
   // Spectator presence heartbeat (when watching live)
   useEffect(() => {
@@ -158,20 +187,34 @@ export function ActiveMatchView({
     return subscribeToSpectators(match.id, setSpectatorCount);
   }, [match?.id]);
 
-  // Subscribe to live spectator chat (Host reads new messages aloud!)
+  // Subscribe to live spectator chat (Host & participants display banner + speak queued message)
   useEffect(() => {
     if (!match?.id) return;
     return subscribeToChatMessages(match.id, {
       onMessages: (msgs) => setChatMessages(msgs),
       onNewMessage: (msg) => {
-        setLatestChatBanner(msg);
-        if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
-        bannerTimerRef.current = window.setTimeout(() => {
-          setLatestChatBanner(null);
-        }, 5500);
+        if (!isEffectiveSpectatorRef.current) {
+          if (chatDisplayEnabledRef.current) {
+            setLatestChatBanner(msg);
+            if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+            bannerTimerRef.current = window.setTimeout(() => {
+              setLatestChatBanner(null);
+            }, 8000);
+          }
 
-        if (isHostDeviceRef.current) {
-          announceChatMessage(msg.sender_name, msg.text);
+          if (!participantChatOpenRef.current) {
+            setUnreadChatCount((c) => c + 1);
+          }
+
+          if (voiceEnabledRef.current && chatVoiceEnabledRef.current) {
+            announceChatMessage(msg.sender_name, msg.text);
+          }
+        } else {
+          setLatestChatBanner(msg);
+          if (bannerTimerRef.current) window.clearTimeout(bannerTimerRef.current);
+          bannerTimerRef.current = window.setTimeout(() => {
+            setLatestChatBanner(null);
+          }, 8000);
         }
       },
     });
@@ -279,14 +322,64 @@ export function ActiveMatchView({
 
   return (
     <div className="flex h-[calc(100dvh-57px)] flex-col overflow-hidden">
-      {/* Live Chat Toast Banner (for Host & participants) */}
-      {latestChatBanner && !effectiveSpectator && (
-        <div className="shrink-0 border-b border-sky-400/35 bg-sky-500/15 px-3 py-1.5 text-center text-xs font-bold text-sky-100 backdrop-blur-md">
-          <span className="mr-1.5 inline-flex items-center gap-1 rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-sky-200">
-            <MessageSquare className="h-3 w-3" />
-            {latestChatBanner.sender_name}
-          </span>
-          <span>{latestChatBanner.text}</span>
+      {/* Live Chat Toast Banner (for Host & participants, respecting hide toggle) */}
+      {latestChatBanner && !effectiveSpectator && settings.chatDisplayEnabled && (
+        <div
+          className={`flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1.5 text-xs font-bold ${
+            isArena
+              ? 'border-sky-500/60 bg-zinc-900 text-sky-100'
+              : 'border-sky-400/35 bg-sky-500/15 text-sky-100 backdrop-blur-md'
+          }`}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              setLatestChatBanner(null);
+              setParticipantChatOpen(true);
+            }}
+            className="min-w-0 flex-1 truncate text-left"
+          >
+            <span className="mr-1.5 inline-flex items-center gap-1 rounded bg-sky-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-sky-200">
+              <MessageSquare className="h-3 w-3" />
+              {latestChatBanner.sender_name}
+            </span>
+            <span>{latestChatBanner.text}</span>
+          </button>
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => updateSettings({ chatVoiceEnabled: !settings.chatVoiceEnabled })}
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-sky-200 hover:bg-white/20"
+              aria-label={settings.chatVoiceEnabled ? 'Chat stummschalten' : 'Chat vorlesen'}
+              title={settings.chatVoiceEnabled ? 'Chat-Sprache aus' : 'Chat-Sprache an'}
+            >
+              {settings.chatVoiceEnabled ? (
+                <Volume2 className="h-3.5 w-3.5" />
+              ) : (
+                <VolumeX className="h-3.5 w-3.5 text-zinc-400" />
+              )}
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setLatestChatBanner(null);
+                updateSettings({ chatDisplayEnabled: false });
+              }}
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-zinc-300 hover:bg-white/20"
+              aria-label="Chat ausblenden"
+              title="Chat-Banner ausblenden"
+            >
+              <EyeOff className="h-3.5 w-3.5" />
+            </button>
+            <button
+              type="button"
+              onClick={() => setLatestChatBanner(null)}
+              className="flex h-7 w-7 items-center justify-center rounded-lg bg-white/10 text-zinc-300 hover:bg-white/20"
+              aria-label="Banner schließen"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
         </div>
       )}
 
@@ -342,6 +435,34 @@ export function ActiveMatchView({
         </div>
 
         <div className="flex items-center gap-1">
+          {!effectiveSpectator && isLivePublic && isChatEnabled && !matchState.isFinished && !isAborted && (
+            <button
+              type="button"
+              onClick={() => setParticipantChatOpen(true)}
+              className={`relative flex min-h-[36px] items-center justify-center gap-1 px-2 text-xs font-bold ${
+                isArena ? 'rounded-lg border border-zinc-800 bg-zinc-900' : 'glass-key rounded-xl'
+              } ${
+                !settings.chatDisplayEnabled
+                  ? 'text-zinc-500'
+                  : !settings.chatVoiceEnabled
+                    ? 'text-amber-300'
+                    : 'text-sky-300'
+              }`}
+              aria-label="Zuschauer-Chat anzeigen & steuern"
+              title="Zuschauer-Chat (ausblendbar & mutebar)"
+            >
+              {settings.chatDisplayEnabled ? (
+                <MessageSquare className="h-4 w-4" />
+              ) : (
+                <MessageSquareOff className="h-4 w-4" />
+              )}
+              {unreadChatCount > 0 && (
+                <span className="rounded-full bg-sky-400 px-1.5 py-0.5 font-mono text-[10px] font-black leading-none text-zinc-950">
+                  {unreadChatCount}
+                </span>
+              )}
+            </button>
+          )}
           {isHostDevice && !matchState.isFinished && !isAborted && (
             <button
               type="button"
@@ -522,7 +643,13 @@ export function ActiveMatchView({
               )}
 
               {/* CurrentVisitBar: 3 dart chips + live current round total */}
-              <div className="flex items-center justify-between gap-2 rounded-2xl border border-emerald-400/30 bg-black/35 px-3 py-2">
+              <div
+                className={`flex items-center justify-between gap-2 px-3 py-2 ${
+                  isArena
+                    ? 'rounded-lg border border-emerald-400/60 bg-zinc-900'
+                    : 'rounded-2xl border border-emerald-400/30 bg-black/35'
+                }`}
+              >
                 <div className="flex items-center gap-1.5">
                   {[0, 1, 2].map((slot) => {
                     const dart = matchState.currentVisitThrows[slot];
@@ -818,6 +945,97 @@ export function ActiveMatchView({
                 Zur Historie
               </button>
             </div>
+          </div>
+        </div>
+      )}
+
+      {/* Participant / Host Chat Feed & Mute/Hide Controls Modal */}
+      {participantChatOpen && !effectiveSpectator && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-sm">
+          <div
+            className={`glass-panel flex max-h-[85vh] w-full max-w-sm flex-col gap-3 p-4 shadow-2xl ${
+              isArena ? 'rounded-lg' : 'rounded-3xl'
+            }`}
+          >
+            <div className="flex items-center justify-between border-b border-white/10 pb-2">
+              <span className="flex items-center gap-1.5 text-sm font-black text-sky-300">
+                <MessageSquare className="h-4 w-4" />
+                Live-Chat ({chatMessages.length})
+              </span>
+              <button
+                type="button"
+                onClick={() => setParticipantChatOpen(false)}
+                className="rounded-lg p-1 text-zinc-400 hover:bg-white/10 hover:text-white"
+                aria-label="Schließen"
+              >
+                <X className="h-5 w-5" />
+              </button>
+            </div>
+
+            <div className="grid grid-cols-2 gap-2">
+              <button
+                type="button"
+                onClick={() => updateSettings({ chatDisplayEnabled: !settings.chatDisplayEnabled })}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 border text-xs font-bold transition ${
+                  isArena ? 'rounded-lg' : 'rounded-xl'
+                } ${
+                  settings.chatDisplayEnabled
+                    ? 'border-sky-400/50 bg-sky-500/15 text-sky-200'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                }`}
+              >
+                {settings.chatDisplayEnabled ? (
+                  <Eye className="h-3.5 w-3.5" />
+                ) : (
+                  <EyeOff className="h-3.5 w-3.5" />
+                )}
+                <span>{settings.chatDisplayEnabled ? 'Banner an' : 'Ausgeblendet'}</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => updateSettings({ chatVoiceEnabled: !settings.chatVoiceEnabled })}
+                className={`flex min-h-[42px] items-center justify-center gap-1.5 border text-xs font-bold transition ${
+                  isArena ? 'rounded-lg' : 'rounded-xl'
+                } ${
+                  settings.chatVoiceEnabled
+                    ? 'border-emerald-400/50 bg-emerald-500/15 text-emerald-200'
+                    : 'border-zinc-700 bg-zinc-900 text-zinc-400'
+                }`}
+              >
+                {settings.chatVoiceEnabled ? (
+                  <Volume2 className="h-3.5 w-3.5" />
+                ) : (
+                  <VolumeX className="h-3.5 w-3.5" />
+                )}
+                <span>{settings.chatVoiceEnabled ? 'Vorlesen an' : 'Chat stumm'}</span>
+              </button>
+            </div>
+
+            <div className="no-scrollbar flex max-h-64 min-h-[120px] flex-col gap-2 overflow-y-auto rounded-xl border border-white/10 bg-black/35 p-3 text-xs">
+              {chatMessages.length === 0 ? (
+                <p className="py-6 text-center text-zinc-400">
+                  Noch keine Zuschauer-Nachrichten. Neue Nachrichten erscheinen hier und werden
+                  optional vorgelesen.
+                </p>
+              ) : (
+                chatMessages.map((m) => (
+                  <div key={m.id} className="break-words rounded-lg bg-white/[0.04] px-2.5 py-1.5">
+                    <span className="font-black text-sky-300">{m.sender_name}: </span>
+                    <span className="text-zinc-100">{m.text}</span>
+                  </div>
+                ))
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setParticipantChatOpen(false)}
+              className={`min-h-[42px] w-full bg-emerald-400 text-xs font-black text-zinc-950 ${
+                isArena ? 'rounded-lg uppercase tracking-wider' : 'rounded-xl'
+              }`}
+            >
+              Schließen
+            </button>
           </div>
         </div>
       )}

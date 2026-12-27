@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { computeMatchState, evaluateNextThrow, formatMatchModeLabel } from '../engine';
+import {
+  computeMatchState,
+  evaluateNextThrow,
+  formatMatchModeLabel,
+  getMatchLastActivityMs,
+  isMatchEffectivelyLive,
+  isMatchStale,
+  STALE_MATCH_TIMEOUT_MS,
+} from '../engine';
 import {
   decomposeVisitScore,
   getCheckoutAlternatives,
@@ -319,5 +327,60 @@ describe('Around the Clock Rules', () => {
     expect(state.isFinished).toBe(true);
     expect(state.winnerId).toBe('p1');
     expect(lastEvent?.isMatchWon).toBe(true);
+  });
+});
+
+describe('Stale Match Detection (3h Inactivity)', () => {
+  it('detects matches inactive for >= 3h as stale and not effectively live', () => {
+    const { match } = makeMatch('x01', {
+      startScore: 501,
+      inMode: 'single',
+      outMode: 'double',
+      legsToWin: 1,
+    });
+    const createdMs = Date.parse(match.created_at);
+
+    expect(getMatchLastActivityMs(match, [])).toBe(createdMs);
+    expect(isMatchStale(match, [], createdMs + STALE_MATCH_TIMEOUT_MS - 1)).toBe(false);
+    expect(isMatchEffectivelyLive(match, [], createdMs + STALE_MATCH_TIMEOUT_MS - 1)).toBe(true);
+
+    expect(isMatchStale(match, [], createdMs + STALE_MATCH_TIMEOUT_MS)).toBe(true);
+    expect(isMatchEffectivelyLive(match, [], createdMs + STALE_MATCH_TIMEOUT_MS)).toBe(false);
+  });
+
+  it('uses latest throw timestamp as last activity and ignores finished matches', () => {
+    const { match, matchPlayers } = makeMatch('x01', {
+      startScore: 501,
+      inMode: 'single',
+      outMode: 'double',
+      legsToWin: 1,
+    });
+    const createdMs = Date.parse(match.created_at);
+    const laterThrowTime = new Date(createdMs + 2 * 60 * 60 * 1000).toISOString();
+    const laterThrowMs = Date.parse(laterThrowTime);
+
+    const throwRec: ThrowRecord = {
+      id: 't-late',
+      match_id: match.id,
+      leg_number: 1,
+      round_number: 1,
+      player_id: matchPlayers[0].player_id,
+      dart_index: 1,
+      segment: 20,
+      multiplier: 1,
+      score_value: 20,
+      is_bust: false,
+      is_undone: false,
+      created_at: laterThrowTime,
+    };
+
+    expect(getMatchLastActivityMs(match, [throwRec])).toBe(laterThrowMs);
+    expect(isMatchStale(match, [throwRec], createdMs + STALE_MATCH_TIMEOUT_MS)).toBe(false);
+    expect(isMatchEffectivelyLive(match, [throwRec], createdMs + STALE_MATCH_TIMEOUT_MS)).toBe(true);
+    expect(isMatchStale(match, [throwRec], laterThrowMs + STALE_MATCH_TIMEOUT_MS)).toBe(true);
+
+    const finishedMatch: MatchRecord = { ...match, status: 'finished' };
+    expect(isMatchStale(finishedMatch, [], createdMs + STALE_MATCH_TIMEOUT_MS * 10)).toBe(false);
+    expect(isMatchEffectivelyLive(finishedMatch, [], createdMs + 1000)).toBe(false);
   });
 });

@@ -85,8 +85,10 @@ rules_version = '2';
 //   - chat_enabled: bool (optional, mutable by host only)
 // Operations: read (approved, incl. legacy matches without host_device_uid),
 //             create (approved + host/participant ownership + batched members/{uid}.last_match_at == request.time),
-//             update (approved + non-legacy only; Path A: lobby join adding own uid;
-//                     Path B: host/participant game progress; Path C: host privacy/chat controls),
+//             update (approved; Path A: non-legacy lobby join adding own uid;
+//                     Path B: non-legacy host/participant game progress;
+//                     Path C: non-legacy host privacy/chat controls;
+//                     Path D: stale/admin closure to finished with null turn/winner, incl. legacy matches),
 //             delete disallowed
 //
 // Subcollection: matches/{matchId}/match_players
@@ -556,7 +558,7 @@ service cloud.firestore {
       allow update, delete: if false;
     }
 
-    // Matches (approved club devices only; legacy matches without host_device_uid are read-only)
+    // Matches (approved club devices only; legacy matches without host_device_uid allow read & Path D closure only)
     match /matches/{matchId} {
       allow read: if isApprovedMember();
       allow create: if isApprovedMember() &&
@@ -567,63 +569,101 @@ service cloud.firestore {
                        request.resource.data.winner_id == null &&
                        getAfter(/databases/$(database)/documents/members/$(request.auth.uid)).data.last_match_at == request.time;
       allow update: if isApprovedMember() &&
-                       'host_device_uid' in resource.data &&
-                       resource.data.host_device_uid is string &&
-                       isValidMatch(request.resource.data, matchId) &&
                        (
-                         // Path A: Lobby join by another (or already-joined) device appending only its own UID
-                         (resource.data.status == 'lobby' &&
-                          request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['participant_device_uids']) &&
-                          'participant_device_uids' in resource.data &&
-                          resource.data.participant_device_uids is list &&
-                          request.resource.data.participant_device_uids is list &&
-                          request.resource.data.participant_device_uids.size() <= 8 &&
-                          request.resource.data.participant_device_uids.hasAll(resource.data.participant_device_uids) &&
-                          request.auth.uid in request.resource.data.participant_device_uids &&
-                          request.resource.data.participant_device_uids.size() <= resource.data.participant_device_uids.size() + 1 &&
-                          ((request.auth.uid in resource.data.participant_device_uids &&
-                            request.resource.data.participant_device_uids == resource.data.participant_device_uids) ||
-                           (!(request.auth.uid in resource.data.participant_device_uids) &&
-                            request.resource.data.participant_device_uids.size() == resource.data.participant_device_uids.size() + 1))) ||
-                         // Path B: Game progress / start / abort / resume by host or registered participant
-                         ((resource.data.host_device_uid == request.auth.uid ||
-                           ('participant_device_uids' in resource.data &&
-                            resource.data.participant_device_uids is list &&
-                            request.auth.uid in resource.data.participant_device_uids)) &&
+                         // Non-legacy matches (Paths A, B, C, and modern Path D)
+                         ('host_device_uid' in resource.data &&
+                          resource.data.host_device_uid is string &&
+                          isValidMatch(request.resource.data, matchId) &&
+                          (
+                            // Path A: Lobby join by another (or already-joined) device appending only its own UID
+                            (resource.data.status == 'lobby' &&
+                             request.resource.data.diff(resource.data).affectedKeys()
+                               .hasOnly(['participant_device_uids']) &&
+                             'participant_device_uids' in resource.data &&
+                             resource.data.participant_device_uids is list &&
+                             request.resource.data.participant_device_uids is list &&
+                             request.resource.data.participant_device_uids.size() <= 8 &&
+                             request.resource.data.participant_device_uids.hasAll(resource.data.participant_device_uids) &&
+                             request.auth.uid in request.resource.data.participant_device_uids &&
+                             request.resource.data.participant_device_uids.size() <= resource.data.participant_device_uids.size() + 1 &&
+                             ((request.auth.uid in resource.data.participant_device_uids &&
+                               request.resource.data.participant_device_uids == resource.data.participant_device_uids) ||
+                              (!(request.auth.uid in resource.data.participant_device_uids) &&
+                               request.resource.data.participant_device_uids.size() == resource.data.participant_device_uids.size() + 1))) ||
+                            // Path B: Game progress / start / abort / resume by host or registered participant
+                            ((resource.data.host_device_uid == request.auth.uid ||
+                              ('participant_device_uids' in resource.data &&
+                               resource.data.participant_device_uids is list &&
+                               request.auth.uid in resource.data.participant_device_uids)) &&
+                             request.resource.data.diff(resource.data).affectedKeys()
+                               .hasOnly(['status', 'current_turn_player_id', 'winner_id']) &&
+                             areImmutableFieldsUnchanged([
+                               'id',
+                               'join_code',
+                               'mode',
+                               'is_single_device',
+                               'settings',
+                               'created_at',
+                               'host_device_uid',
+                               'participant_device_uids'
+                             ]) &&
+                             isValidMatchStatusTransition(
+                               resource.data.status,
+                               request.resource.data.status
+                             )) ||
+                            // Path C: Host privacy & spectator chat controls
+                            (resource.data.host_device_uid == request.auth.uid &&
+                             request.resource.data.diff(resource.data).affectedKeys()
+                               .hasOnly(['is_live_public', 'is_history_public', 'chat_enabled']) &&
+                             areImmutableFieldsUnchanged([
+                               'id',
+                               'join_code',
+                               'mode',
+                               'is_single_device',
+                               'settings',
+                               'status',
+                               'current_turn_player_id',
+                               'winner_id',
+                               'created_at',
+                               'host_device_uid',
+                               'participant_device_uids'
+                             ])) ||
+                            // Path D (modern): Stale / admin closure by any approved member strictly to aborted/finished
+                            (resource.data.status in ['lobby', 'playing'] &&
+                             request.resource.data.diff(resource.data).affectedKeys()
+                               .hasOnly(['status', 'current_turn_player_id', 'winner_id']) &&
+                             areImmutableFieldsUnchanged([
+                               'id',
+                               'join_code',
+                               'mode',
+                               'is_single_device',
+                               'settings',
+                               'created_at',
+                               'host_device_uid',
+                               'participant_device_uids',
+                               'is_live_public',
+                               'is_history_public',
+                               'chat_enabled'
+                             ]) &&
+                             request.resource.data.status is string &&
+                             request.resource.data.status == 'finished' &&
+                             request.resource.data.current_turn_player_id == null &&
+                             request.resource.data.winner_id == null)
+                          )) ||
+                         // Path D (legacy): Stale / admin closure for early matches lacking host_device_uid
+                         ((!('host_device_uid' in resource.data) ||
+                           !(resource.data.host_device_uid is string)) &&
+                          'status' in resource.data &&
+                          resource.data.status in ['lobby', 'playing'] &&
                           request.resource.data.diff(resource.data).affectedKeys()
                             .hasOnly(['status', 'current_turn_player_id', 'winner_id']) &&
-                          areImmutableFieldsUnchanged([
-                            'id',
-                            'join_code',
-                            'mode',
-                            'is_single_device',
-                            'settings',
-                            'created_at',
-                            'host_device_uid',
-                            'participant_device_uids'
-                          ]) &&
-                          isValidMatchStatusTransition(
-                            resource.data.status,
-                            request.resource.data.status
-                          )) ||
-                         // Path C: Host privacy & spectator chat controls
-                         (resource.data.host_device_uid == request.auth.uid &&
-                          request.resource.data.diff(resource.data).affectedKeys()
-                            .hasOnly(['is_live_public', 'is_history_public', 'chat_enabled']) &&
-                          areImmutableFieldsUnchanged([
-                            'id',
-                            'join_code',
-                            'mode',
-                            'is_single_device',
-                            'settings',
-                            'status',
-                            'current_turn_player_id',
-                            'winner_id',
-                            'created_at',
-                            'host_device_uid',
-                            'participant_device_uids'
-                          ]))
+                          'status' in request.resource.data &&
+                          request.resource.data.status is string &&
+                          request.resource.data.status == 'finished' &&
+                          'current_turn_player_id' in request.resource.data &&
+                          request.resource.data.current_turn_player_id == null &&
+                          'winner_id' in request.resource.data &&
+                          request.resource.data.winner_id == null)
                        );
       allow delete: if false;
 

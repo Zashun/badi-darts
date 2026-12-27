@@ -116,3 +116,42 @@ export async function unlockDeviceWithPin(
     };
   }
 }
+
+/**
+ * Verifies the 6-digit Club-/Admin-PIN against the current device's own
+ * `/members/{uid}.pin_hash` document (readable by owner; no PIN hardcoded).
+ */
+export async function verifyClubPinForAdmin(
+  pin: string
+): Promise<{ ok: boolean; error?: string }> {
+  const trimmed = pin.trim();
+  if (!/^\d{6}$/.test(trimmed)) {
+    return { ok: false, error: 'Bitte 6 Ziffern eingeben.' };
+  }
+
+  if (!isFirebaseConfigured || !db || !auth) {
+    return { ok: true };
+  }
+
+  try {
+    const user = await ensureAnonymousUser();
+    if (!user) {
+      return { ok: false, error: 'Nicht angemeldet.' };
+    }
+    const memberSnap = await getDoc(doc(db, 'members', user.uid));
+    if (!memberSnap.exists()) {
+      return { ok: false, error: 'Gerät ist nicht freigeschaltet.' };
+    }
+    const expectedHash = memberSnap.data()?.pin_hash;
+    const providedHash = await hashClubPin(trimmed);
+    if (typeof expectedHash === 'string' && expectedHash === providedHash) {
+      return { ok: true };
+    }
+    return { ok: false, error: 'Falscher Admin-/Club-PIN.' };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : 'PIN-Prüfung fehlgeschlagen.',
+    };
+  }
+}
