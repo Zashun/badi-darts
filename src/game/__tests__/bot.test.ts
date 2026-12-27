@@ -31,9 +31,10 @@ function makeSeededRng(seed: number): () => number {
 function makeBotMatchState(
   mode: MatchRecord['mode'],
   settings: MatchRecord['settings'],
-  botAvg = 60
+  botAvg = 60,
+  dynamics: 'constant' | 'normal' | 'wild' = 'constant'
 ) {
-  const bot = createBotPlayer(botAvg, 0);
+  const bot = createBotPlayer(botAvg, 0, dynamics);
   const human = {
     id: 'human-1',
     name: 'Alice',
