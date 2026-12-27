@@ -29,6 +29,8 @@ import {
 } from 'lucide-react';
 import {
   getBotDifficultyLabel,
+  getBotDynamics,
+  getBotDynamicsLabel,
   getBotTargetAverage,
   getBotThrowDelayMs,
   isBotPlayerId,
@@ -53,12 +55,20 @@ import { Dartboard } from './Dartboard';
 import { Keypad } from './Keypad';
 import { Scoreboard } from './Scoreboard';
 
+export interface TournamentMatchContext {
+  tournamentName: string;
+  roundLabel: string;
+  onCompleteAndReturn: (winnerId: string, legsA: number, legsB: number) => void;
+  onBackToTournament: () => void;
+}
+
 interface ActiveMatchViewProps {
   sync: UseMatchSyncResult;
   isSpectator: boolean;
   onExit: () => void;
   onOpenHistory: () => void;
   onRematch: () => void;
+  tournamentContext?: TournamentMatchContext;
 }
 
 const CHAT_NAME_KEY = 'badi_darts_spectator_name';
@@ -70,6 +80,7 @@ export function ActiveMatchView({
   onExit,
   onOpenHistory,
   onRematch,
+  tournamentContext,
 }: ActiveMatchViewProps) {
   const [settings, updateSettings] = useAppSettings();
   const isArena = settings.theme === 'pro_arena';
@@ -472,14 +483,19 @@ export function ActiveMatchView({
       <div className="glass-panel flex shrink-0 items-center justify-between gap-2 border-x-0 border-t-0 px-2.5 py-1.5">
         <button
           type="button"
-          onClick={onExit}
+          onClick={tournamentContext ? tournamentContext.onBackToTournament : onExit}
           className="glass-key flex min-h-[36px] items-center gap-1 rounded-xl px-2.5 text-xs font-bold text-zinc-200"
         >
           <ArrowLeft className="h-4 w-4" />
-          <span className="hidden sm:inline">Menü</span>
+          <span className="hidden sm:inline">{tournamentContext ? 'Turnier' : 'Menü'}</span>
         </button>
 
         <div className="flex min-w-0 items-center gap-2 text-center">
+          {tournamentContext && (
+            <span className="hidden rounded-lg border border-amber-400/45 bg-amber-500/15 px-2 py-1 text-[10px] font-black uppercase tracking-wider text-amber-300 sm:inline">
+              {tournamentContext.roundLabel}
+            </span>
+          )}
           <span className="hidden truncate text-xs font-bold text-zinc-300 lg:inline">
             {formatMatchModeLabel(match)}
           </span>
@@ -745,7 +761,8 @@ export function ActiveMatchView({
                       </span>
                       {activeBotAvg !== null && (
                         <span className="block text-[10px] text-cyan-200/80">
-                          {getBotDifficultyLabel(activeBotAvg)} · Ziel Ø {activeBotAvg} (Gauß-Board)
+                          {getBotDifficultyLabel(activeBotAvg)} · Ziel Ø {activeBotAvg} ·{' '}
+                          {getBotDynamicsLabel(getBotDynamics(matchState.currentTurnPlayerId))}
                         </span>
                       )}
                     </div>
@@ -1064,15 +1081,36 @@ export function ActiveMatchView({
             </div>
 
             <div className="grid grid-cols-1 gap-2">
-              {!effectiveSpectator && (
+              {!effectiveSpectator && tournamentContext && matchState.winnerId ? (
                 <button
                   type="button"
-                  onClick={onRematch}
-                  className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-sm font-black text-zinc-950 active:scale-[0.98]"
+                  onClick={() => {
+                    const legsA = matchState.players[0]?.stats.legsWon ?? 0;
+                    const legsB = matchState.players[1]?.stats.legsWon ?? 0;
+                    tournamentContext.onCompleteAndReturn(
+                      matchState.winnerId!,
+                      legsA,
+                      legsB
+                    );
+                  }}
+                  className={`flex min-h-[52px] w-full items-center justify-center gap-2 text-sm font-black text-zinc-950 active:scale-[0.98] ${
+                    isArena ? 'rounded-lg bg-amber-400 uppercase tracking-wide' : 'rounded-xl bg-emerald-400'
+                  }`}
                 >
-                  <RotateCcw className="h-4 w-4" />
-                  Neues Match / Revanche
+                  <Trophy className="h-4 w-4" />
+                  Ergebnis speichern &amp; zurück zum Turnier →
                 </button>
+              ) : (
+                !effectiveSpectator && (
+                  <button
+                    type="button"
+                    onClick={onRematch}
+                    className="flex min-h-[50px] w-full items-center justify-center gap-2 rounded-xl bg-emerald-400 text-sm font-black text-zinc-950 active:scale-[0.98]"
+                  >
+                    <RotateCcw className="h-4 w-4" />
+                    Neues Match / Revanche
+                  </button>
+                )
               )}
               <div className="grid grid-cols-2 gap-2">
                 {!effectiveSpectator && (

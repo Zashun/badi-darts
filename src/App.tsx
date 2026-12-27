@@ -11,7 +11,18 @@ import { MatchDetailView } from './components/MatchDetailView';
 import { MatchSetup } from './components/MatchSetup';
 import { PinGate } from './components/PinGate';
 import { SettingsView } from './components/SettingsView';
+import { TournamentView } from './components/TournamentView';
+import { TrainingHubView } from './components/TrainingHubView';
 import { formatMatchModeLabel, isMatchEffectivelyLive, isMatchStale } from './game/engine';
+import {
+  clearActiveTournament,
+  loadActiveTournament,
+  markFixtureActive,
+  recordTournamentMatchResult,
+  saveActiveTournament,
+  type TournamentFixture,
+  type TournamentState,
+} from './game/tournament';
 import { useMatchSync } from './hooks/useMatchSync';
 import {
   checkDeviceAccess,
@@ -21,6 +32,7 @@ import {
 import { showLiveMatchNotification } from './services/notifications';
 import { registerPwaAutoUpdate } from './services/pwa';
 import {
+  createMatch,
   getMatchBundle,
   listMatchHistory,
   subscribeToNewLiveMatches,
@@ -84,6 +96,10 @@ function getTabTitle(tab: AppTab): string {
       return 'BaDi Darts';
     case 'setup':
       return 'Spiel erstellen';
+    case 'training':
+      return 'Training & Warm-up';
+    case 'tournament':
+      return 'Turnier';
     case 'join':
       return 'Lobby beitreten';
     case 'live':
@@ -109,6 +125,10 @@ export function App() {
   const [activeMatchId, setActiveMatchId] = useState<string | null>(null);
   const [isSpectator, setIsSpectator] = useState(false);
   const [selectedHistoryBundle, setSelectedHistoryBundle] = useState<MatchBundle | null>(null);
+  const [activeTournament, setActiveTournament] = useState<TournamentState | null>(() =>
+    loadActiveTournament()
+  );
+  const [activeTournamentFixtureId, setActiveTournamentFixtureId] = useState<string | null>(null);
   const [joinCodeParam, setJoinCodeParam] = useState('');
   const [applyUpdate, setApplyUpdate] = useState<(() => void) | null>(null);
   const [accessState, setAccessState] = useState<'checking' | DeviceAccessState>('checking');
@@ -257,6 +277,15 @@ export function App() {
 
         setIsSpectator(saved.isSpectator || !canPlay);
         setActiveMatchId(bundle.match.id);
+        const existingTournament = loadActiveTournament();
+        if (existingTournament) {
+          const matchingFixture = existingTournament.fixtures.find(
+            (f) => f.activeMatchId === bundle.match.id && f.status !== 'finished'
+          );
+          if (matchingFixture) {
+            setActiveTournamentFixtureId(matchingFixture.id);
+          }
+        }
         window.history.pushState({ badiView: 'match' }, '');
       })
       .catch(() => {
@@ -355,6 +384,67 @@ export function App() {
     }
     handleTabChange('home');
   };
+
+  const handleCreateTournament = (next: TournamentState) => {
+    setActiveTournament(next);
+    saveActiveTournament(next);
+  };
+
+  const handleResetTournament = () => {
+    setActiveTournament(null);
+    setActiveTournamentFixtureId(null);
+    clearActiveTournament();
+  };
+
+  const handleStartTournamentFixture = async (fixture: TournamentFixture) => {
+    if (!activeTournament || !fixture.playerAId || !fixture.playerBId) return;
+    const pA = activeTournament.participants.find((p) => p.id === fixture.playerAId);
+    const pB = activeTournament.participants.find((p) => p.id === fixture.playerBId);
+    if (!pA || !pB) return;
+
+    const bundle = await createMatch({
+      mode: 'x01',
+      isSingleDevice: true,
+      settings: {
+        ...activeTournament.settings,
+        legsToWin: fixture.legsToWin,
+      },
+      players: [pA, pB],
+      isLivePublic: true,
+      isHistoryPublic: true,
+      chatEnabled: true,
+    });
+
+    const updated = markFixtureActive(activeTournament, fixture.id, bundle.match.id);
+    setActiveTournament(updated);
+    saveActiveTournament(updated);
+    setActiveTournamentFixtureId(fixture.id);
+    openMatch(bundle.match.id, false);
+  };
+
+  const handleCompleteTournamentMatch = (winnerId: string, legsA: number, legsB: number) => {
+    if (activeTournament && activeTournamentFixtureId) {
+      const updated = recordTournamentMatchResult(
+        activeTournament,
+        activeTournamentFixtureId,
+        winnerId,
+        legsA,
+        legsB
+      );
+      setActiveTournament(updated);
+      saveActiveTournament(updated);
+    }
+    clearActiveSession();
+    setActiveMatchId(null);
+    setActiveTournamentFixtureId(null);
+    setIsSpectator(false);
+    setActiveTab('tournament');
+  };
+
+  const activeTournamentFixture =
+    activeTournament && activeTournamentFixtureId
+      ? activeTournament.fixtures.find((f) => f.id === activeTournamentFixtureId) ?? null
+      : null;
 
   const inLobbyWaiting =
     activeMatchId &&
@@ -495,20 +585,41 @@ export function App() {
             onOpenHistory={() => {
               clearActiveSession();
               setActiveMatchId(null);
+              setActiveTournamentFixtureId(null);
               setIsSpectator(false);
               setActiveTab('history');
             }}
             onRematch={() => {
               clearActiveSession();
               setActiveMatchId(null);
+              setActiveTournamentFixtureId(null);
               setIsSpectator(false);
               setActiveTab('setup');
             }}
+            tournamentContext={
+              activeTournament && activeTournamentFixture
+                ? {
+                    tournamentName: activeTournament.name,
+                    roundLabel: activeTournamentFixture.roundLabel,
+                    onCompleteAndReturn: handleCompleteTournamentMatch,
+                    onBackToTournament: () => {
+                      clearActiveSession();
+                      setActiveMatchId(null);
+                      setActiveTournamentFixtureId(null);
+                      setIsSpectator(false);
+                      setActiveTab('tournament');
+                    },
+                  }
+                : undefined
+            }
           />
         ) : activeTab === 'home' ? (
           <HomeView
             liveCount={liveCount}
+            hasActiveTournament={Boolean(activeTournament && !activeTournament.championId)}
             onCreateMatch={() => handleTabChange('setup')}
+            onOpenTraining={() => handleTabChange('training')}
+            onOpenTournament={() => handleTabChange('tournament')}
             onJoinLobby={() => handleTabChange('join')}
             onOpenLive={() => handleTabChange('live')}
             onOpenHistory={() => handleTabChange('history')}
@@ -519,6 +630,15 @@ export function App() {
             currentLocalPlayerId={localPlayerId}
             onLocalPlayerSelected={handleSelectLocalPlayer}
             onMatchCreated={(bundle) => openMatch(bundle.match.id, false)}
+          />
+        ) : activeTab === 'training' ? (
+          <TrainingHubView />
+        ) : activeTab === 'tournament' ? (
+          <TournamentView
+            tournament={activeTournament}
+            onCreateTournament={handleCreateTournament}
+            onResetTournament={handleResetTournament}
+            onStartFixture={handleStartTournamentFixture}
           />
         ) : activeTab === 'join' ? (
           <JoinLobbyView

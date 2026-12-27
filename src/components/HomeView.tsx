@@ -1,22 +1,38 @@
-import { ArrowRight, History, Plus, Radio, Settings, Users, Zap } from 'lucide-react';
+import {
+  ArrowRight,
+  Crosshair,
+  History,
+  Plus,
+  Radio,
+  Settings,
+  Trophy,
+  Users,
+  Zap,
+} from 'lucide-react';
 import { useAppSettings } from '../services/settings';
 
 interface HomeViewProps {
   onCreateMatch: () => void;
+  onOpenTraining: () => void;
+  onOpenTournament: () => void;
   onJoinLobby: () => void;
   onOpenLive: () => void;
   onOpenHistory: () => void;
   onOpenSettings: () => void;
   liveCount: number;
+  hasActiveTournament?: boolean;
 }
 
 export function HomeView({
   onCreateMatch,
+  onOpenTraining,
+  onOpenTournament,
   onJoinLobby,
   onOpenLive,
   onOpenHistory,
   onOpenSettings,
   liveCount,
+  hasActiveTournament = false,
 }: HomeViewProps) {
   const [settings] = useAppSettings();
   const isArena = settings.theme === 'pro_arena';
@@ -60,6 +76,49 @@ export function HomeView({
             </div>
             <ArrowRight className="h-6 w-6 shrink-0 text-amber-400" />
           </button>
+
+          <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+            <button
+              type="button"
+              onClick={onOpenTraining}
+              className="flex min-h-[64px] w-full items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-left transition hover:border-cyan-400/60 hover:bg-zinc-800/80 active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950 text-cyan-400">
+                  <Crosshair className="h-5 w-5" />
+                </span>
+                <div>
+                  <span className="block text-sm font-black uppercase tracking-wide text-zinc-100">
+                    Training &amp; Warm-up
+                  </span>
+                  <span className="block text-xs text-zinc-400">Bob&apos;s 27, Checkout, 100 Darts</span>
+                </div>
+              </div>
+            </button>
+
+            <button
+              type="button"
+              onClick={onOpenTournament}
+              className="flex min-h-[64px] w-full items-center justify-between gap-3 rounded-lg border border-zinc-800 bg-zinc-900 px-4 py-3 text-left transition hover:border-amber-400/60 hover:bg-zinc-800/80 active:scale-[0.99]"
+            >
+              <div className="flex items-center gap-3">
+                <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border border-zinc-700 bg-zinc-950 text-amber-400">
+                  <Trophy className="h-5 w-5" />
+                </span>
+                <div>
+                  <span className="flex items-center gap-1.5 text-sm font-black uppercase tracking-wide text-zinc-100">
+                    <span>Turnier starten</span>
+                    {hasActiveTournament && (
+                      <span className="rounded border border-amber-400/50 bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-black text-amber-300">
+                        Aktiv
+                      </span>
+                    )}
+                  </span>
+                  <span className="block text-xs text-zinc-400">Liga &amp; K.o.-Baum</span>
+                </div>
+              </div>
+            </button>
+          </div>
 
           <button
             type="button"
@@ -182,15 +241,65 @@ export function HomeView({
               Spiel erstellen
             </span>
             <span className="block text-xs font-medium text-emerald-200/80 sm:text-sm">
-              Neues Match konfigurieren (X01, Cricket, Clock)
+              Neues Match konfigurieren (X01, Cricket, Clock, Bot)
             </span>
           </div>
         </div>
         <ArrowRight className="h-6 w-6 shrink-0 text-emerald-300 transition group-hover:translate-x-1" />
       </button>
 
+      {/* Feature Row: Training & Warm-up + Turnier starten */}
+      <div className="mx-auto mt-3 grid w-full max-w-xl grid-cols-1 gap-3 sm:max-w-3xl sm:grid-cols-2">
+        <button
+          type="button"
+          onClick={onOpenTraining}
+          className="glass-card flex min-h-[82px] items-center justify-between gap-3 rounded-2xl border-cyan-400/25 p-4 text-left transition hover:border-cyan-400/50 hover:bg-white/10 active:scale-[0.985]"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-cyan-500/15 text-cyan-300 ring-1 ring-cyan-400/35">
+              <Crosshair className="h-5 w-5" />
+            </span>
+            <div>
+              <span className="block text-sm font-black text-white sm:text-base">
+                Training &amp; Warm-up
+              </span>
+              <span className="block text-[11px] text-zinc-400">
+                Bob&apos;s 27, Checkout-Trainer, 100 Darts
+              </span>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-cyan-300" />
+        </button>
+
+        <button
+          type="button"
+          onClick={onOpenTournament}
+          className="glass-card flex min-h-[82px] items-center justify-between gap-3 rounded-2xl border-amber-400/25 p-4 text-left transition hover:border-amber-400/50 hover:bg-white/10 active:scale-[0.985]"
+        >
+          <div className="flex items-center gap-3">
+            <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300 ring-1 ring-amber-400/35">
+              <Trophy className="h-5 w-5" />
+            </span>
+            <div>
+              <span className="flex items-center gap-2 text-sm font-black text-white sm:text-base">
+                <span>Turnier starten</span>
+                {hasActiveTournament && (
+                  <span className="rounded-full bg-amber-500/20 px-2 py-0.5 text-[10px] font-black text-amber-300 ring-1 ring-amber-400/40">
+                    Aktiv
+                  </span>
+                )}
+              </span>
+              <span className="block text-[11px] text-zinc-400">
+                Liga &amp; K.o.-Baum (3–8 Spieler)
+              </span>
+            </div>
+          </div>
+          <ArrowRight className="h-4 w-4 shrink-0 text-amber-300" />
+        </button>
+      </div>
+
       {/* 3 Compact Glass Action Cards */}
-      <div className="mx-auto mt-4 grid w-full max-w-xl grid-cols-1 gap-3 sm:max-w-3xl sm:grid-cols-3">
+      <div className="mx-auto mt-3 grid w-full max-w-xl grid-cols-1 gap-3 sm:max-w-3xl sm:grid-cols-3">
         <button
           type="button"
           onClick={onJoinLobby}

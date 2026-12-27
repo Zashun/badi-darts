@@ -13,6 +13,44 @@ export const BOT_MIN_AVERAGE = 30;
 export const BOT_MAX_AVERAGE = 95;
 export const BOT_DEFAULT_AVERAGE = 55;
 
+export type BotDynamics = 'constant' | 'normal' | 'wild';
+
+export interface BotDynamicsOption {
+  id: BotDynamics;
+  label: string;
+  shortLabel: string;
+  code: 'const' | 'norm' | 'wild';
+  spreadPct: number;
+  description: string;
+}
+
+export const BOT_DYNAMICS_OPTIONS: readonly BotDynamicsOption[] = [
+  {
+    id: 'constant',
+    label: 'Konstant',
+    shortLabel: 'Konstant',
+    code: 'const',
+    spreadPct: 0,
+    description: 'Fixe Gauß-Streuung entsprechend dem Ziel-Average.',
+  },
+  {
+    id: 'normal',
+    label: 'Normal',
+    shortLabel: 'Normal',
+    code: 'norm',
+    spreadPct: 0.1,
+    description: 'Leichte Form-Schwankung (±10 %) pro Leg.',
+  },
+  {
+    id: 'wild',
+    label: 'Wild',
+    shortLabel: 'Wild',
+    code: 'wild',
+    spreadPct: 0.2,
+    description: 'Starke Tagesform-Schwankung (±20 %) pro Leg.',
+  },
+];
+
 export interface BotPreset {
   label: string;
   average: number;
@@ -37,7 +75,7 @@ export const DARTBOARD_MM = {
 } as const;
 
 const BOT_AVATAR_COLORS = ['#06b6d4', '#a855f7', '#f59e0b'] as const;
-const BOT_ID_REGEX = /^bot-avg(\d{2,3})-/;
+const BOT_ID_REGEX = /^bot-avg(\d{2,3})-(?:(const|norm|wild)-)?/;
 
 // Calibrated piecewise-linear table: 3-dart target average (when aiming T20) -> 2D Gaussian sigma (mm)
 const SIGMA_CALIBRATION_TABLE: ReadonlyArray<readonly [avg: number, sigmaMm: number]> = [
@@ -73,6 +111,47 @@ export function getBotTargetAverage(playerId: string | null | undefined): number
   return clampBotAverage(parsed);
 }
 
+/**
+ * Extracts the bot's form-dynamics mode from its ID.
+ * Legacy IDs without a dynamics code default safely to `constant`.
+ */
+export function getBotDynamics(playerId: string | null | undefined): BotDynamics {
+  if (!playerId) return 'constant';
+  const match = BOT_ID_REGEX.exec(playerId);
+  const code = match?.[2];
+  if (code === 'norm') return 'normal';
+  if (code === 'wild') return 'wild';
+  return 'constant';
+}
+
+export function getBotDynamicsLabel(dynamics: BotDynamics): string {
+  return BOT_DYNAMICS_OPTIONS.find((o) => o.id === dynamics)?.label ?? 'Konstant';
+}
+
+/**
+ * Deterministic per-leg sigma multiplier for reproducible, Undo- & reload-safe form curves.
+ * Maps a string hash of (matchId, botPlayerId, legNumber) into `[1 - spread, 1 + spread]`.
+ */
+export function getLegFormMultiplier(
+  matchId: string,
+  botPlayerId: string,
+  legNumber: number,
+  dynamics: BotDynamics
+): number {
+  const spread = BOT_DYNAMICS_OPTIONS.find((o) => o.id === dynamics)?.spreadPct ?? 0;
+  if (spread <= 0) return 1.0;
+
+  const key = `${matchId}:${botPlayerId}:${legNumber}`;
+  let hash = 2166136261; // FNV-1a offset basis
+  for (let i = 0; i < key.length; i++) {
+    hash ^= key.charCodeAt(i);
+    hash = Math.imul(hash, 16777619);
+  }
+  const unit = (hash >>> 0) / 4294967295; // 0.0 .. 1.0
+  const centered = unit * 2 - 1; // -1.0 .. +1.0
+  return 1 + centered * spread;
+}
+
 export function getBotDifficultyLabel(avg: number): string {
   const clamped = clampBotAverage(avg);
   if (clamped < 38) return 'Anfänger';
@@ -90,12 +169,18 @@ function makeShortId(): string {
 }
 
 /**
- * Creates a valid Player object for a Dart-Bot whose identity and target average
- * are encoded directly into `player.id` (zero Firestore schema or rules changes required).
+ * Creates a valid Player object for a Dart-Bot whose identity, target average,
+ * and optional form dynamics are encoded directly into `player.id`
+ * (zero Firestore schema or rules changes required).
  */
-export function createBotPlayer(targetAverage: number, existingBotCount = 0): Player {
+export function createBotPlayer(
+  targetAverage: number,
+  existingBotCount = 0,
+  dynamics: BotDynamics = 'normal'
+): Player {
   const avg = clampBotAverage(targetAverage);
-  const id = `bot-avg${avg}-${makeShortId()}`;
+  const code = BOT_DYNAMICS_OPTIONS.find((o) => o.id === dynamics)?.code ?? 'norm';
+  const id = `bot-avg${avg}-${code}-${makeShortId()}`;
   const name = existingBotCount > 0 ? `Bot Ø ${avg} #${existingBotCount + 1}` : `Bot Ø ${avg}`;
   const avatar_color = BOT_AVATAR_COLORS[existingBotCount % BOT_AVATAR_COLORS.length];
 
@@ -352,11 +437,14 @@ export interface SimulatedBotThrow {
   xMm: number;
   yMm: number;
   sigmaMm: number;
+  dynamics: BotDynamics;
+  formMultiplier: number;
 }
 
 /**
  * Simulates a single physical dart throw toward the bot's chosen target
- * using 2D Gaussian dispersion around the target's (x, y) coordinates.
+ * using 2D Gaussian dispersion around the target's (x, y) coordinates,
+ * modulated by the deterministic per-leg form curve.
  */
 export function simulateBotThrow(
   state: MatchState,
@@ -365,14 +453,16 @@ export function simulateBotThrow(
 ): SimulatedBotThrow {
   const target = chooseBotTarget(state, botPlayerId);
   const avg = getBotTargetAverage(botPlayerId) ?? BOT_DEFAULT_AVERAGE;
-  const sigmaMm = averageToSigmaMm(avg);
+  const dynamics = getBotDynamics(botPlayerId);
+  const formMultiplier = getLegFormMultiplier(state.match.id, botPlayerId, state.currentLeg, dynamics);
+  const sigmaMm = averageToSigmaMm(avg) * formMultiplier;
   const aim = getAimCoordinatesMm(target);
   const { dx, dy } = sampleGaussian2D(sigmaMm, rng);
   const xMm = aim.x + dx;
   const yMm = aim.y + dy;
   const hit = coordinatesToHit(xMm, yMm);
 
-  return { target, hit, xMm, yMm, sigmaMm };
+  return { target, hit, xMm, yMm, sigmaMm, dynamics, formMultiplier };
 }
 
 /**

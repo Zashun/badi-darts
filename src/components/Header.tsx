@@ -2,7 +2,15 @@ import { ChevronLeft, Settings, Volume2, VolumeX } from 'lucide-react';
 import { isFirebaseConfigured } from '../services/firebase';
 import { useAppSettings } from '../services/settings';
 
-export type AppTab = 'home' | 'setup' | 'join' | 'live' | 'history' | 'settings';
+export type AppTab =
+  | 'home'
+  | 'setup'
+  | 'training'
+  | 'tournament'
+  | 'join'
+  | 'live'
+  | 'history'
+  | 'settings';
 
 interface HeaderProps {
   title: string;

@@ -33,7 +33,12 @@ export function BottomNav({ activeTab, onTabChange, liveCount = 0 }: BottomNavPr
     >
       <div className="mx-auto grid max-w-2xl grid-cols-5">
         {NAV_ITEMS.map(({ id, label, icon: Icon }) => {
-          const isActive = activeTab === id || (id === 'home' && activeTab === 'setup');
+          const isActive =
+            activeTab === id ||
+            (id === 'home' &&
+              (activeTab === 'setup' ||
+                activeTab === 'training' ||
+                activeTab === 'tournament'));
           const showLiveDot = id === 'live' && liveCount > 0;
           return (
             <button

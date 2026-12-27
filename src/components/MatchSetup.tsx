@@ -11,12 +11,16 @@ import {
 } from 'lucide-react';
 import {
   BOT_DEFAULT_AVERAGE,
+  BOT_DYNAMICS_OPTIONS,
   BOT_MAX_AVERAGE,
   BOT_MIN_AVERAGE,
   BOT_PRESETS,
   createBotPlayer,
   getBotDifficultyLabel,
+  getBotDynamics,
+  getBotDynamicsLabel,
   isBotPlayerId,
+  type BotDynamics,
 } from '../game/bot';
 import { AVATAR_COLORS } from '../game/constants';
 import { createMatch, createPlayer, listPlayers } from '../services/repository';
@@ -82,6 +86,7 @@ export function MatchSetup({
   const [error, setError] = useState<string | null>(null);
   const [showBotPicker, setShowBotPicker] = useState(false);
   const [botAverage, setBotAverage] = useState<number>(BOT_DEFAULT_AVERAGE);
+  const [botDynamics, setBotDynamics] = useState<BotDynamics>('normal');
 
   useEffect(() => {
     let active = true;
@@ -112,7 +117,7 @@ export function MatchSetup({
       return;
     }
     const existingBotCount = selectedPlayers.filter((p) => isBotPlayerId(p.id)).length;
-    const botPlayer = createBotPlayer(botAverage, existingBotCount);
+    const botPlayer = createBotPlayer(botAverage, existingBotCount, botDynamics);
     setSelectedPlayers((prev) => [...prev, botPlayer]);
     setShowBotPicker(false);
   };
@@ -506,6 +511,32 @@ export function MatchSetup({
                   />
                 </div>
 
+                <div className="space-y-1.5">
+                  <span className="block text-[11px] font-semibold text-zinc-300">
+                    Formkurve (Schwankung pro Leg)
+                  </span>
+                  <div className="grid grid-cols-3 gap-1.5">
+                    {BOT_DYNAMICS_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.id}
+                        type="button"
+                        onClick={() => setBotDynamics(opt.id)}
+                        title={opt.description}
+                        className={`min-h-[42px] rounded-lg border px-2 text-xs font-bold transition ${
+                          botDynamics === opt.id
+                            ? 'border-cyan-300 bg-cyan-400 text-zinc-950'
+                            : 'border-white/10 bg-black/30 text-zinc-200 hover:bg-white/10'
+                        }`}
+                      >
+                        {opt.shortLabel}
+                      </button>
+                    ))}
+                  </div>
+                  <p className="text-[10px] leading-snug text-cyan-200/75">
+                    {BOT_DYNAMICS_OPTIONS.find((o) => o.id === botDynamics)?.description}
+                  </p>
+                </div>
+
                 <div className="flex gap-2">
                   <button
                     type="button"
@@ -551,6 +582,11 @@ export function MatchSetup({
                         {p.name}
                         {idx === 0 && !isBot ? ' (Host)' : ''}
                       </span>
+                      {isBot && (
+                        <span className="rounded bg-black/30 px-1.5 py-0.5 text-[9px] font-bold uppercase text-cyan-200">
+                          {getBotDynamicsLabel(getBotDynamics(p.id))}
+                        </span>
+                      )}
                       <button
                         type="button"
                         onClick={() => setSelectedPlayers((prev) => prev.filter((x) => x.id !== p.id))}

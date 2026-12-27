@@ -5,8 +5,10 @@ import {
   coordinatesToHit,
   createBotPlayer,
   getAimCoordinatesMm,
+  getBotDynamics,
   getBotTargetAverage,
   getBotThrowDelayMs,
+  getLegFormMultiplier,
   isBotPlayerId,
   sampleGaussian2D,
   simulateBotThrow,
@@ -213,5 +215,59 @@ describe('Bot Targeting & Gaussian Calibration', () => {
     const sample = sampleGaussian2D(20, () => 0);
     expect(Number.isFinite(sample.dx)).toBe(true);
     expect(Number.isFinite(sample.dy)).toBe(true);
+  });
+
+  it('encodes form dynamics into bot IDs and stays backward-compatible with legacy IDs', () => {
+    const bConst = createBotPlayer(60, 0, 'constant');
+    const bNorm = createBotPlayer(60, 1, 'normal');
+    const bWild = createBotPlayer(60, 2, 'wild');
+
+    expect(isBotPlayerId(bConst.id)).toBe(true);
+    expect(getBotTargetAverage(bConst.id)).toBe(60);
+    expect(getBotDynamics(bConst.id)).toBe('constant');
+
+    expect(isBotPlayerId(bNorm.id)).toBe(true);
+    expect(getBotTargetAverage(bNorm.id)).toBe(60);
+    expect(getBotDynamics(bNorm.id)).toBe('normal');
+
+    expect(isBotPlayerId(bWild.id)).toBe(true);
+    expect(getBotTargetAverage(bWild.id)).toBe(60);
+    expect(getBotDynamics(bWild.id)).toBe('wild');
+
+    expect(bConst.id.length).toBeLessThanOrEqual(64);
+    expect(bNorm.id.length).toBeLessThanOrEqual(64);
+    expect(bWild.id.length).toBeLessThanOrEqual(64);
+
+    // Legacy ID without dynamics code defaults safely to constant
+    expect(isBotPlayerId('bot-avg55-deadbeef')).toBe(true);
+    expect(getBotTargetAverage('bot-avg55-deadbeef')).toBe(55);
+    expect(getBotDynamics('bot-avg55-deadbeef')).toBe('constant');
+  });
+
+  it('applies deterministic per-leg form multipliers within documented bounds', () => {
+    const bConst = createBotPlayer(60, 0, 'constant');
+    const bNorm = createBotPlayer(60, 0, 'normal');
+    const bWild = createBotPlayer(60, 0, 'wild');
+
+    for (let leg = 1; leg <= 15; leg++) {
+      expect(getLegFormMultiplier('m1', bConst.id, leg, 'constant')).toBe(1.0);
+
+      const mNorm = getLegFormMultiplier('m1', bNorm.id, leg, 'normal');
+      expect(mNorm).toBeGreaterThanOrEqual(0.9);
+      expect(mNorm).toBeLessThanOrEqual(1.1);
+      // Deterministic (Undo/reload safe)
+      expect(getLegFormMultiplier('m1', bNorm.id, leg, 'normal')).toBe(mNorm);
+
+      const mWild = getLegFormMultiplier('m1', bWild.id, leg, 'wild');
+      expect(mWild).toBeGreaterThanOrEqual(0.8);
+      expect(mWild).toBeLessThanOrEqual(1.2);
+    }
+
+    const wildValues = new Set(
+      Array.from({ length: 10 }, (_, idx) =>
+        getLegFormMultiplier('m1', bWild.id, idx + 1, 'wild').toFixed(4)
+      )
+    );
+    expect(wildValues.size).toBeGreaterThan(3);
   });
 });
