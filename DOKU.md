@@ -23,7 +23,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - `src/game/constants.ts` – Echte Board-Reihenfolge, SVG-Koordinaten, Dart-Labels, deutsche Speech-Texte
 - `src/game/checkouts.ts` – PDC-Double-Out-Tabelle (2–170), `getCheckoutAlternatives` (bis 3 Routen), Summen-Zerlegung
 - `src/game/engine.ts` – Event-Sourced Engine, `Single/Double In`, `Single/Double/Master Out`, `STALE_MATCH_TIMEOUT_MS` (3h), `isMatchStale`/`isMatchEffectivelyLive`
-- `src/game/bot.ts` – Realistischer Dart-Bot (2D-Gauß-Streuung auf mm-Board mit `DARTBOARD_ORDER`, Checkouts aus `checkouts.ts`, Ø 30–95, **Form-Dynamik** `constant`/`normal ±10%`/`wild ±20%` pro Leg, 800–1100 ms Delay, Bot-ID `bot-avg<NN>-<code:const|norm|wild>-*` ohne Firestore-Rules-Änderung)
+- `src/game/bot.ts` – Realistischer Dart-Bot (2D-Gauß-Streuung auf mm-Board mit `DARTBOARD_ORDER`, Checkouts aus `checkouts.ts`, Ø 30–95, **Form-Dynamik** `constant`/`normal ±10%`/`wild ±20%` pro Leg, **3s Spielerwechsel-Countdown + 1,3–1,65s Delay**, Bot-ID `bot-avg<NN>-<code:const|norm|wild>-*` ohne Firestore-Rules-Änderung)
 - `src/game/training.ts` – Lokale Trainings-Engine + `localStorage`-PB (`badi_darts_training_v1`): **Bob's 27**, **Checkout-Trainer** (3/6 Darts, Double-Out + Bust), **100 Darts at X**
 - `src/game/tournament.ts` – Lokale Turnier-Engine (`badi_darts_tournament_v1`): **Liga** (Round-Robin, Hin-/Rückrunde, Live-Tabelle 2-Pkt-Regel) & **K.o.-Baum** (4/8er Bracket, Freilose, längeres Finale)
 - `src/services/firebase.ts` / `access.ts` / `repository.ts` – Firebase Init, Anonymous Auth + PIN + `verifyClubPinForAdmin`, Firestore CRUD, `forceCloseMatch`, 3h-Auto-Close in `listMatchHistory`, `limitToLast(50)` + `seenIds` Chat-Listener

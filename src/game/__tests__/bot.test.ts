@@ -76,14 +76,16 @@ describe('Dart-Bot Identity & Firestore Compatibility', () => {
     expect(bot2.name).toContain('#2');
   });
 
-  it('produces throw delays in the 800–1300 ms range', () => {
+  it('produces 3s turn-switch delay on dart 1 and 1300–1650 ms on darts 2 & 3', () => {
     for (let i = 0; i < 30; i++) {
       const d1 = getBotThrowDelayMs(1);
       const d2 = getBotThrowDelayMs(2);
-      expect(d1).toBeGreaterThanOrEqual(980);
-      expect(d1).toBeLessThanOrEqual(1280);
-      expect(d2).toBeGreaterThanOrEqual(800);
-      expect(d2).toBeLessThanOrEqual(1100);
+      const d3 = getBotThrowDelayMs(3);
+      expect(d1).toBe(3000);
+      expect(d2).toBeGreaterThanOrEqual(1300);
+      expect(d2).toBeLessThanOrEqual(1650);
+      expect(d3).toBeGreaterThanOrEqual(1300);
+      expect(d3).toBeLessThanOrEqual(1650);
     }
   });
 });

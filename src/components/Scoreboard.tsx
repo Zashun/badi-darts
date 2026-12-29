@@ -99,6 +99,18 @@ export function Scoreboard({ matchState }: ScoreboardProps) {
                     </span>
                   </div>
                   <div className="flex shrink-0 items-center gap-1">
+                    {isActive && (
+                      <span
+                        className={`inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[9px] font-black uppercase tracking-wider ${
+                          isBotPlayerId(p.player.id)
+                            ? 'bg-cyan-400 text-zinc-950'
+                            : 'bg-emerald-400 text-zinc-950'
+                        }`}
+                      >
+                        <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-zinc-950" />
+                        {isBotPlayerId(p.player.id) ? 'Wirft' : 'Am Zug'}
+                      </span>
+                    )}
                     {x01Settings.legsToWin > 1 && (
                       <span className="rounded-md bg-amber-500/20 px-1.5 py-0.5 text-[10px] font-bold text-amber-300 tabular-nums ring-1 ring-amber-400/30">
                         L{x.legsWon}/{x01Settings.legsToWin}

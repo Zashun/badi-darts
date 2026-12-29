@@ -28,6 +28,7 @@ import {
   X,
 } from 'lucide-react';
 import {
+  BOT_TURN_SWITCH_DELAY_MS,
   getBotDifficultyLabel,
   getBotDynamics,
   getBotDynamicsLabel,
@@ -113,6 +114,7 @@ export function ActiveMatchView({
   const [copied, setCopied] = useState(false);
   const [hostCanScoreAll, setHostCanScoreAll] = useState(true);
   const [botPaused, setBotPaused] = useState(false);
+  const [botCountdownSec, setBotCountdownSec] = useState<number | null>(null);
   const botThrowingRef = useRef(false);
 
   // Spectator count & chat state
@@ -205,18 +207,48 @@ export function ActiveMatchView({
     }
   }, [currentTurnBot]);
 
-  // Execute realistic coordinate-based Bot throws with 800-1100ms delay (Host device only)
+  // Execute realistic coordinate-based Bot throws with 3s turn-switch countdown & 1.3-1.65s per dart (Host device only)
   useEffect(() => {
-    if (!match || !matchState) return;
-    if (!isHostDevice || effectiveSpectator || !currentTurnBot || botPaused) return;
+    if (!match || !matchState) {
+      setBotCountdownSec(null);
+      return;
+    }
+    if (!isHostDevice || effectiveSpectator || !currentTurnBot || botPaused) {
+      setBotCountdownSec(null);
+      return;
+    }
     const botId = matchState.currentTurnPlayerId;
-    if (!botId) return;
+    if (!botId) {
+      setBotCountdownSec(null);
+      return;
+    }
 
     let cancelled = false;
+    const isTurnStart = matchState.currentDartIndex === 1;
     const delayMs = getBotThrowDelayMs(matchState.currentDartIndex);
+
+    let countdownInterval: number | null = null;
+    if (isTurnStart) {
+      const startSecs = Math.ceil(BOT_TURN_SWITCH_DELAY_MS / 1000);
+      setBotCountdownSec(startSecs);
+      let remaining = startSecs;
+      countdownInterval = window.setInterval(() => {
+        remaining -= 1;
+        if (!cancelled) {
+          setBotCountdownSec(remaining > 0 ? remaining : null);
+        }
+        if (remaining <= 0 && countdownInterval !== null) {
+          window.clearInterval(countdownInterval);
+          countdownInterval = null;
+        }
+      }, 1000);
+    } else {
+      setBotCountdownSec(null);
+    }
 
     const timer = window.setTimeout(() => {
       if (cancelled || botThrowingRef.current) return;
+      setBotCountdownSec(null);
       botThrowingRef.current = true;
       const { hit } = simulateBotThrow(matchState, botId);
       unlockSpeech();
@@ -228,6 +260,7 @@ export function ActiveMatchView({
     return () => {
       cancelled = true;
       window.clearTimeout(timer);
+      if (countdownInterval !== null) window.clearInterval(countdownInterval);
     };
   }, [
     match?.id,
@@ -745,22 +778,46 @@ export function ActiveMatchView({
 
               {isCurrentTurnBot && (
                 <div
-                  className={`flex flex-wrap items-center justify-between gap-2 border border-cyan-400/45 bg-cyan-950/35 px-3 py-2 text-xs ${
-                    isArena ? 'rounded-lg' : 'rounded-2xl'
+                  className={`flex flex-wrap items-center justify-between gap-2 border-2 border-cyan-400/70 bg-cyan-950/50 px-3 py-2.5 text-xs ${
+                    isArena ? 'rounded-lg' : 'rounded-2xl shadow-[0_0_20px_rgba(34,211,238,0.18)]'
                   }`}
                 >
-                  <div className="flex min-w-0 items-center gap-2">
-                    <Bot
-                      className={`h-4 w-4 shrink-0 text-cyan-300 ${
-                        botPaused ? '' : 'animate-pulse'
-                      }`}
-                    />
+                  <div className="flex min-w-0 items-center gap-2.5">
+                    <span
+                      className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg border border-cyan-300/50 bg-cyan-500/20"
+                      style={{
+                        boxShadow: activePlayerObj?.player.avatar_color
+                          ? `0 0 12px ${activePlayerObj.player.avatar_color}55`
+                          : undefined,
+                      }}
+                    >
+                      <Bot
+                        className={`h-4 w-4 text-cyan-200 ${
+                          botPaused ? '' : 'animate-pulse'
+                        }`}
+                      />
+                    </span>
                     <div className="min-w-0 leading-tight">
-                      <span className="block truncate font-black text-cyan-100">
-                        {activePlayerObj?.player.name} {botPaused ? 'pausiert' : 'wirft...'}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span className="truncate text-sm font-black text-white">
+                          {activePlayerObj?.player.name}
+                        </span>
+                        {botPaused ? (
+                          <span className="rounded bg-amber-500/25 px-1.5 py-0.5 text-[10px] font-black uppercase text-amber-200">
+                            Pausiert
+                          </span>
+                        ) : botCountdownSec !== null ? (
+                          <span className="rounded bg-cyan-400 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase text-zinc-950 tabular-nums">
+                            Startet in {botCountdownSec}s
+                          </span>
+                        ) : (
+                          <span className="rounded bg-emerald-400/25 px-1.5 py-0.5 font-mono text-[10px] font-black uppercase text-emerald-200 tabular-nums">
+                            Wirft Dart {matchState.currentDartIndex}/3
+                          </span>
+                        )}
+                      </div>
                       {activeBotAvg !== null && (
-                        <span className="block text-[10px] text-cyan-200/80">
+                        <span className="mt-0.5 block text-[10px] text-cyan-200/80">
                           {getBotDifficultyLabel(activeBotAvg)} · Ziel Ø {activeBotAvg} ·{' '}
                           {getBotDynamicsLabel(getBotDynamics(matchState.currentTurnPlayerId))}
                         </span>

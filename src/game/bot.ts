@@ -465,11 +465,14 @@ export function simulateBotThrow(
   return { target, hit, xMm, yMm, sigmaMm, dynamics, formMultiplier };
 }
 
+export const BOT_TURN_SWITCH_DELAY_MS = 3000;
+
 /**
- * Realistic delay between bot darts (~800–1100 ms, slightly longer on dart 1
- * so the previous turn's voice callout can finish cleanly).
+ * Realistic delay between bot darts:
+ * - Dart 1 (turn switch): 3000 ms so the previous player's last dart & visit total stay readable.
+ * - Darts 2 & 3: ~1300–1650 ms so every SVG flight animation & voice callout finishes cleanly.
  */
 export function getBotThrowDelayMs(dartIndex: 1 | 2 | 3): number {
-  const base = 800 + Math.floor(Math.random() * 301);
-  return dartIndex === 1 ? base + 180 : base;
+  if (dartIndex === 1) return BOT_TURN_SWITCH_DELAY_MS;
+  return 1300 + Math.floor(Math.random() * 351);
 }
