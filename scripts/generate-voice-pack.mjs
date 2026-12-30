@@ -82,16 +82,7 @@ function buildClipManifest() {
     { file: 'de/noscore.mp3', text: 'Keine Punkte', style: 'Ruhiger deutscher Dart-Caller' }
   );
 
-  // 3) Core EN clips
-  clips.push(
-    { file: 'en/next_player.mp3', text: 'Next player', style: 'Clear, crisp professional darts caller' },
-    { file: 'en/bull.mp3', text: 'Twenty five', style: 'Clear professional darts caller' },
-    { file: 'en/dbull.mp3', text: 'Bullseye!', style: 'Excited professional darts caller' },
-    { file: 'en/miss.mp3', text: 'Miss', style: 'Calm professional darts caller' },
-    { file: 'en/noscore.mp3', text: 'No score', style: 'Calm professional darts caller' }
-  );
-
-  // 4) German singles, doubles, triples (1..20)
+  // 3) German singles, doubles, triples (1..20) — prioritized before EN
   for (let n = 1; n <= 20; n++) {
     clips.push({ file: `de/s${n}.mp3`, text: GERMAN_NUMBERS[n], style: 'Klarer deutscher Dart-Caller' });
   }
@@ -101,6 +92,15 @@ function buildClipManifest() {
   for (let n = 1; n <= 20; n++) {
     clips.push({ file: `de/t${n}.mp3`, text: `Triple ${GERMAN_NUMBERS[n]}`, style: 'Energischer deutscher Dart-Caller' });
   }
+
+  // 4) Core EN clips
+  clips.push(
+    { file: 'en/next_player.mp3', text: 'Next player', style: 'Clear, crisp professional darts caller' },
+    { file: 'en/bull.mp3', text: 'Twenty five', style: 'Clear professional darts caller' },
+    { file: 'en/dbull.mp3', text: 'Bullseye!', style: 'Excited professional darts caller' },
+    { file: 'en/miss.mp3', text: 'Miss', style: 'Calm professional darts caller' },
+    { file: 'en/noscore.mp3', text: 'No score', style: 'Calm professional darts caller' }
+  );
 
   // 5) English singles, doubles, triples (1..20)
   for (let n = 1; n <= 20; n++) {
@@ -210,7 +210,12 @@ async function synthesizePcm(text, style) {
 }
 
 async function main() {
-  const clips = buildClipManifest();
+  const onlyArg = process.argv.find((a) => a.startsWith('--only='))?.split('=')[1];
+  const delayArg = Number(process.argv.find((a) => a.startsWith('--delay='))?.split('=')[1] || 6200);
+  const allClips = buildClipManifest();
+  const clips = onlyArg
+    ? allClips.filter((c) => c.file.startsWith('special/') || c.file.startsWith(`${onlyArg}/`))
+    : allClips;
   let generated = 0;
   let skipped = 0;
   let failed = 0;
@@ -224,19 +229,26 @@ async function main() {
       continue;
     }
 
+    const t0 = Date.now();
     try {
       const pcm = await synthesizePcm(clip.text, clip.style);
       await encodePcmToMp3(pcm, outPath);
       const kb = (fs.statSync(outPath).size / 1024).toFixed(1);
       generated += 1;
       console.log(`[${i + 1}/${clips.length}] OK ${clip.file} (${kb} KB)`);
-      // Gentle pacing for Gemini free-tier RPM limits
-      await sleep(350);
+      // Pace to stay safely below 10 RPM (6.2s per request including API duration)
+      const elapsed = Date.now() - t0;
+      const waitMs = Math.max(400, delayArg - elapsed);
+      await sleep(waitMs);
     } catch (err) {
       failed += 1;
       console.error(`[${i + 1}/${clips.length}] FAIL ${clip.file}: ${err.message}`);
-      if (String(err.message).includes('429') || String(err.message).includes('Exhausted retries')) {
-        console.error('Rate/quota limit hit — stopping cleanly so existing clips are preserved.');
+      if (
+        String(err.message).includes('402') ||
+        String(err.message).includes('429') ||
+        String(err.message).includes('Exhausted retries')
+      ) {
+        console.error('Billing/quota limit hit — stopping cleanly so existing clips are preserved.');
         break;
       }
     }
