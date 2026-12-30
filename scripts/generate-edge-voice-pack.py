@@ -35,11 +35,9 @@ ENGLISH_NUMBERS = {
 def build_manifest():
     clips = []
 
-    # German core + numbers (all uniform ConradNeural voice)
+    # German core + numbers (ConradNeural; bull & dbull kept on Gemini Fenrir)
     clips.extend([
         ("de/next_player.mp3", "Nächster Spieler", DE_VOICE, "+4%", "-3Hz"),
-        ("de/bull.mp3", "Bull", DE_VOICE, "+4%", "-3Hz"),
-        ("de/dbull.mp3", "Bulls Eye!", EN_VOICE, "-4%", "-6Hz"),
         ("de/miss.mp3", "Daneben", DE_VOICE, "+4%", "-3Hz"),
         ("de/noscore.mp3", "Keine Punkte", DE_VOICE, "+4%", "-3Hz"),
     ])
@@ -50,11 +48,10 @@ def build_manifest():
     for n in range(1, 21):
         clips.append((f"de/t{n}.mp3", f"Triple {GERMAN_NUMBERS[n]}", DE_VOICE, "+6%", "-2Hz"))
 
-    # English core + numbers (all uniform British RyanNeural voice)
+    # English core + numbers (RyanNeural; dbull kept on Gemini Fenrir)
     clips.extend([
         ("en/next_player.mp3", "Next player", EN_VOICE, "+4%", "-3Hz"),
         ("en/bull.mp3", "Twenty five", EN_VOICE, "+4%", "-3Hz"),
-        ("en/dbull.mp3", "Bulls Eye!", EN_VOICE, "-4%", "-6Hz"),
         ("en/miss.mp3", "Miss", EN_VOICE, "+4%", "-3Hz"),
         ("en/noscore.mp3", "No score", EN_VOICE, "+4%", "-3Hz"),
     ])
