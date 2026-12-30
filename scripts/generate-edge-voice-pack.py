@@ -39,7 +39,7 @@ def build_manifest():
     clips.extend([
         ("de/next_player.mp3", "Nächster Spieler", DE_VOICE, "+4%", "-3Hz"),
         ("de/bull.mp3", "Bull", DE_VOICE, "+4%", "-3Hz"),
-        ("de/dbull.mp3", "Bullseye!", DE_VOICE, "+6%", "-2Hz"),
+        ("de/dbull.mp3", "Bulls Eye!", EN_VOICE, "-4%", "-6Hz"),
         ("de/miss.mp3", "Daneben", DE_VOICE, "+4%", "-3Hz"),
         ("de/noscore.mp3", "Keine Punkte", DE_VOICE, "+4%", "-3Hz"),
     ])
@@ -54,7 +54,7 @@ def build_manifest():
     clips.extend([
         ("en/next_player.mp3", "Next player", EN_VOICE, "+4%", "-3Hz"),
         ("en/bull.mp3", "Twenty five", EN_VOICE, "+4%", "-3Hz"),
-        ("en/dbull.mp3", "Bullseye!", EN_VOICE, "+6%", "-2Hz"),
+        ("en/dbull.mp3", "Bulls Eye!", EN_VOICE, "-4%", "-6Hz"),
         ("en/miss.mp3", "Miss", EN_VOICE, "+4%", "-3Hz"),
         ("en/noscore.mp3", "No score", EN_VOICE, "+4%", "-3Hz"),
     ])
@@ -114,6 +114,9 @@ async def generate_one(sem: asyncio.Semaphore, item, idx: int, total: int):
 
 async def main():
     clips = build_manifest()
+    filt = next((a.split("=", 1)[1] for a in sys.argv[1:] if a.startswith("--filter=")), None)
+    if filt:
+        clips = [c for c in clips if filt in c[0]]
     sem = asyncio.Semaphore(6)
     results = await asyncio.gather(
         *(generate_one(sem, item, i + 1, len(clips)) for i, item in enumerate(clips))
