@@ -232,12 +232,71 @@ export function SettingsView() {
           </h2>
 
           <SettingsToggleRow
-            label="Deutscher Voice-Caller"
-            description="Sagt jeden Wurf, Bust & 180 an"
+            label="Voice-Caller"
+            description="Studio-Ansagen für Würfe, Spielerwechsel & englische PDC-Specials"
             checked={settings.voiceEnabled}
             onChange={(val) => updateSettings({ voiceEnabled: val })}
             isArena={isArena}
           />
+
+          <div
+            className={`space-y-2 border px-3.5 py-2.5 ${
+              isArena ? 'rounded-lg border-zinc-800 bg-zinc-950' : 'rounded-2xl border-white/10 bg-black/25'
+            }`}
+          >
+            <div className="flex items-center justify-between gap-2 text-xs font-bold">
+              <span className="text-zinc-200">Ansage-Sprache</span>
+              <span className="text-[10px] font-semibold text-amber-300">
+                Specials (180/Bust/Game Shot) immer EN
+              </span>
+            </div>
+            <div className="grid grid-cols-2 gap-2">
+              {([
+                { id: 'de' as const, label: 'Deutsch' },
+                { id: 'en' as const, label: 'English' },
+              ]).map((lang) => (
+                <button
+                  key={lang.id}
+                  type="button"
+                  onClick={() => updateSettings({ voiceLanguage: lang.id })}
+                  className={`min-h-[42px] text-xs font-black transition ${
+                    isArena ? 'rounded-lg uppercase tracking-wide' : 'rounded-xl'
+                  } ${
+                    settings.voiceLanguage === lang.id
+                      ? 'bg-emerald-400 text-zinc-950'
+                      : 'border border-white/10 bg-black/35 text-zinc-300 hover:bg-white/10'
+                  }`}
+                >
+                  {lang.label}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <div
+            className={`space-y-1.5 border px-3.5 py-2.5 ${
+              isArena ? 'rounded-lg border-zinc-800 bg-zinc-950' : 'rounded-2xl border-white/10 bg-black/25'
+            }`}
+          >
+            <label className="block text-xs font-bold text-zinc-200">
+              TTS-Worker URL (optional, Spielernamen-Cache)
+            </label>
+            <input
+              type="url"
+              value={settings.ttsWorkerUrl}
+              onChange={(e) => updateSettings({ ttsWorkerUrl: e.target.value })}
+              placeholder="https://badi-darts-tts.<name>.workers.dev"
+              className={`min-h-[40px] w-full border px-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-emerald-400 focus:outline-none ${
+                isArena
+                  ? 'rounded-lg border-zinc-800 bg-zinc-900'
+                  : 'rounded-xl border-white/10 bg-black/40'
+              }`}
+            />
+            <p className="text-[10px] leading-snug text-zinc-400">
+              Erzeugt neue Spielernamen 1× über deinen Cloudflare Worker und speichert sie dauerhaft
+              lokal in IndexedDB.
+            </p>
+          </div>
 
           <SettingsToggleRow
             label="Live-Chat anzeigen"

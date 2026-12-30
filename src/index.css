@@ -32,9 +32,19 @@
 }
 
 /* ============================================================================
-   Theme A: Glass & Focus (Dark Glassmorphism)
+   Theme A: Glass & Focus (Dark Glassmorphism, GPU-accelerated for 60fps scroll)
    ============================================================================ */
 .glass-backdrop {
+  background-color: #041214;
+  position: relative;
+}
+
+.glass-bg-layer {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+  z-index: 0;
+  transform: translateZ(0);
   background-color: #041214;
   background-image:
     radial-gradient(circle at 82% 14%, rgba(16, 185, 129, 0.16) 0%, transparent 42%),
@@ -43,20 +53,23 @@
     radial-gradient(circle at 50% 42%, transparent 38%, rgba(255, 255, 255, 0.03) 38.2%, transparent 38.6%),
     radial-gradient(circle at 50% 42%, transparent 56%, rgba(16, 185, 129, 0.035) 56.2%, transparent 56.6%),
     linear-gradient(155deg, #041214 0%, #061d1c 52%, #072420 100%);
-  background-attachment: fixed;
 }
 
+html[data-theme="pro_arena"] .glass-bg-layer {
+  background-color: #050708;
+  background-image: none;
+}
+
+/* No per-card backdrop-filter so scrollable lists run smoothly at 60fps on tablets */
 .glass-card {
-  background: rgba(10, 26, 26, 0.56);
-  backdrop-filter: blur(12px);
-  -webkit-backdrop-filter: blur(12px);
-  border: 1px solid rgba(255, 255, 255, 0.1);
+  background: rgba(10, 26, 26, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.11);
 }
 
 .glass-panel {
-  background: rgba(7, 20, 21, 0.72);
-  backdrop-filter: blur(14px);
-  -webkit-backdrop-filter: blur(14px);
+  background: rgba(7, 20, 21, 0.88);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
   border: 1px solid rgba(255, 255, 255, 0.1);
 }
 

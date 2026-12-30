@@ -31,6 +31,103 @@ function getAudioBus(): { ctx: AudioContext; destination: AudioNode } | null {
   return { ctx: audioCtx, destination: masterBus ?? audioCtx.destination };
 }
 
+/**
+ * Unlocks the shared Web Audio API AudioContext inside a user gesture handler.
+ */
+export function unlockAudioBus(): void {
+  getAudioBus();
+}
+
+const decodedClipCache = new Map<string, AudioBuffer>();
+const activeVoiceSources = new Set<AudioBufferSourceNode>();
+
+export function stopAllVoiceAudio(): void {
+  for (const src of activeVoiceSources) {
+    try {
+      src.stop();
+    } catch {
+      // Ignore already stopped source
+    }
+  }
+  activeVoiceSources.clear();
+}
+
+/**
+ * Plays raw audio bytes (MP3/WAV) through the compressor-limited master bus
+ * so studio voice announcements benefit from the full 0–200% tablet loudness boost.
+ */
+export async function playAudioBytes(
+  bytes: ArrayBuffer,
+  cacheKey?: string
+): Promise<boolean> {
+  const { volume } = getAppSettings();
+  if (volume <= 0.01) return false;
+  const bus = getAudioBus();
+  if (!bus) return false;
+  const { ctx, destination } = bus;
+
+  try {
+    let buffer = cacheKey ? decodedClipCache.get(cacheKey) : undefined;
+    if (!buffer) {
+      buffer = await ctx.decodeAudioData(bytes.slice(0));
+      if (cacheKey) decodedClipCache.set(cacheKey, buffer);
+    }
+
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = ctx.createGain();
+    // 1.0 = native loudnorm level, up to 2.0 boost through DynamicsCompressorNode limiter
+    gain.gain.setValueAtTime(Math.min(2.2, Math.max(0, volume)), ctx.currentTime);
+    src.connect(gain);
+    gain.connect(destination);
+
+    activeVoiceSources.add(src);
+    await new Promise<void>((resolve) => {
+      src.onended = () => {
+        activeVoiceSources.delete(src);
+        resolve();
+      };
+      src.start(0);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function getDecodedCachedClip(cacheKey: string): AudioBuffer | undefined {
+  return decodedClipCache.get(cacheKey);
+}
+
+export async function playDecodedClip(buffer: AudioBuffer): Promise<boolean> {
+  const { volume } = getAppSettings();
+  if (volume <= 0.01) return false;
+  const bus = getAudioBus();
+  if (!bus) return false;
+  const { ctx, destination } = bus;
+
+  try {
+    const src = ctx.createBufferSource();
+    src.buffer = buffer;
+    const gain = ctx.createGain();
+    gain.gain.setValueAtTime(Math.min(2.2, Math.max(0, volume)), ctx.currentTime);
+    src.connect(gain);
+    gain.connect(destination);
+
+    activeVoiceSources.add(src);
+    await new Promise<void>((resolve) => {
+      src.onended = () => {
+        activeVoiceSources.delete(src);
+        resolve();
+      };
+      src.start(0);
+    });
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 function playTone(
   ctx: AudioContext,
   destination: AudioNode,

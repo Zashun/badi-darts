@@ -155,3 +155,29 @@ export async function verifyClubPinForAdmin(
     };
   }
 }
+
+let cachedPinHash: string | null = null;
+
+/**
+ * Reads and caches the current device's verified Club-PIN SHA-256 hash
+ * from its own `/members/{uid}` document (used only to authenticate with
+ * the optional Cloudflare TTS-Proxy Worker; no plaintext PIN exposed).
+ */
+export async function getVerifiedMemberPinHash(): Promise<string | null> {
+  if (cachedPinHash) return cachedPinHash;
+  if (!isFirebaseConfigured || !db || !auth) return null;
+  try {
+    const user = await ensureAnonymousUser();
+    if (!user) return null;
+    const snap = await getDoc(doc(db, 'members', user.uid));
+    if (!snap.exists()) return null;
+    const hash = snap.data()?.pin_hash;
+    if (typeof hash === 'string' && /^[0-9a-f]{64}$/.test(hash)) {
+      cachedPinHash = hash;
+      return hash;
+    }
+  } catch {
+    // Ignore read errors
+  }
+  return null;
+}

@@ -1,9 +1,9 @@
 import { useState } from 'react';
-import { ArrowLeft, Eye, FlagOff, Globe, Lock, Play, ShieldAlert, Trophy } from 'lucide-react';
+import { ArrowLeft, Eye, FlagOff, Globe, Lock, Play, ShieldAlert, Trash2, Trophy } from 'lucide-react';
 import { formatDartLabel } from '../game/constants';
 import { computeMatchState, formatMatchModeLabel, isMatchEffectivelyLive } from '../game/engine';
 import { getCurrentDeviceUid, verifyClubPinForAdmin } from '../services/access';
-import { forceCloseMatch, updateMatchStatus } from '../services/repository';
+import { deleteMatchCompletely, forceCloseMatch, updateMatchStatus } from '../services/repository';
 import { unlockSpeech } from '../services/speech';
 import type { MatchBundle, MatchRecord } from '../types/darts';
 
@@ -14,6 +14,7 @@ interface MatchDetailViewProps {
   onBack: () => void;
   onOpenLive: (matchId: string, asSpectator: boolean) => void;
   onMatchUpdated: (updated: MatchRecord) => void;
+  onMatchDeleted?: (matchId: string) => void;
 }
 
 export function MatchDetailView({
@@ -23,11 +24,15 @@ export function MatchDetailView({
   onBack,
   onOpenLive,
   onMatchUpdated,
+  onMatchDeleted,
 }: MatchDetailViewProps) {
   const [confirmAbort, setConfirmAbort] = useState(false);
   const [showAdminClose, setShowAdminClose] = useState(false);
   const [adminPin, setAdminPin] = useState('');
   const [adminError, setAdminError] = useState<string | null>(null);
+  const [showAdminDelete, setShowAdminDelete] = useState(false);
+  const [deletePin, setDeletePin] = useState('');
+  const [deleteError, setDeleteError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
 
@@ -117,6 +122,29 @@ export function MatchDetailView({
     } catch (err) {
       setActionError(
         err instanceof Error ? err.message : 'Match konnte nicht fortgesetzt werden.'
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAdminDeleteMatch = async () => {
+    setDeleteError(null);
+    setBusy(true);
+    try {
+      const check = await verifyClubPinForAdmin(deletePin);
+      if (!check.ok) {
+        setDeleteError(check.error ?? 'Falscher Admin-/Club-PIN.');
+        return;
+      }
+      await deleteMatchCompletely(bundle.match.id);
+      setShowAdminDelete(false);
+      setDeletePin('');
+      if (onMatchDeleted) onMatchDeleted(bundle.match.id);
+      else onBack();
+    } catch (err) {
+      setDeleteError(
+        err instanceof Error ? err.message : 'Match konnte nicht gelöscht werden.'
       );
     } finally {
       setBusy(false);
@@ -520,6 +548,77 @@ export function MatchDetailView({
           </div>
         )}
       </div>
+      </div>
+
+      {/* Admin Complete Match Deletion */}
+      <div className="glass-card rounded-2xl border-rose-500/25 p-4">
+        {!showAdminDelete ? (
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div>
+              <span className="flex items-center gap-1.5 text-[11px] font-black uppercase tracking-wider text-rose-300">
+                <Trash2 className="h-3.5 w-3.5" />
+                Admin: Match löschen
+              </span>
+              <span className="text-xs text-zinc-400">
+                Entfernt Test- oder fehlerhafte Spiele endgültig aus der Historie.
+              </span>
+            </div>
+            <button
+              type="button"
+              onClick={() => {
+                setDeleteError(null);
+                setShowAdminDelete(true);
+              }}
+              className="flex min-h-[42px] items-center gap-1.5 rounded-xl border border-rose-500/40 bg-rose-500/15 px-3 text-xs font-bold text-rose-200 hover:bg-rose-500/25"
+            >
+              <Trash2 className="h-3.5 w-3.5" />
+              Match löschen (PIN)
+            </button>
+          </div>
+        ) : (
+          <div className="space-y-2.5">
+            <div className="flex items-center justify-between">
+              <span className="flex items-center gap-1.5 text-xs font-black uppercase tracking-wider text-rose-300">
+                <Trash2 className="h-4 w-4" />
+                Endgültig löschen – Admin-PIN eingeben
+              </span>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowAdminDelete(false);
+                  setDeletePin('');
+                  setDeleteError(null);
+                }}
+                className="text-xs font-bold text-zinc-400 hover:text-white"
+              >
+                Abbrechen
+              </button>
+            </div>
+            <div className="flex gap-2">
+              <input
+                type="password"
+                inputMode="numeric"
+                maxLength={6}
+                value={deletePin}
+                onChange={(e) => setDeletePin(e.target.value.replace(/\D/g, '').slice(0, 6))}
+                onKeyDown={(e) => e.key === 'Enter' && void handleAdminDeleteMatch()}
+                placeholder="6-stelliger PIN"
+                className="min-h-[44px] flex-1 rounded-xl border border-white/15 bg-black/40 px-3 font-mono text-sm tracking-widest text-white placeholder:tracking-normal placeholder:text-zinc-500 focus:border-rose-400 focus:outline-none"
+              />
+              <button
+                type="button"
+                disabled={busy || deletePin.length !== 6}
+                onClick={() => void handleAdminDeleteMatch()}
+                className="min-h-[44px] rounded-xl bg-rose-500 px-4 text-xs font-black text-white disabled:opacity-40"
+              >
+                {busy ? 'Lösche...' : 'Löschen'}
+              </button>
+            </div>
+            {deleteError && (
+              <p className="text-xs font-semibold text-rose-400">{deleteError}</p>
+            )}
+          </div>
+        )}
       </div>
     </div>
   );

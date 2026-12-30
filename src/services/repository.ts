@@ -432,6 +432,101 @@ export async function markThrowUndone(matchId: string, throwId: string): Promise
   });
 }
 
+/**
+ * Atomically inserts throws and updates the parent match status/turn in one Firestore batch.
+ * Prevents race conditions where a throw is read aloud locally but turn/score updates diverge.
+ */
+export async function commitThrowsAndMatchStatus(
+  matchId: string,
+  rows: ThrowRecord[],
+  statusUpdates: Partial<Pick<MatchRecord, 'status' | 'current_turn_player_id' | 'winner_id'>>
+): Promise<void> {
+  if (!db) {
+    const localDb = readLocalDb();
+    for (const r of rows) {
+      if (!localDb.throws.some((t) => t.id === r.id)) localDb.throws.push(r);
+    }
+    const idx = localDb.matches.findIndex((m) => m.id === matchId);
+    if (idx !== -1) {
+      localDb.matches[idx] = { ...localDb.matches[idx], ...statusUpdates };
+    }
+    writeLocalDb(localDb);
+    return;
+  }
+
+  const batch = writeBatch(db);
+  for (const r of rows) {
+    batch.set(doc(db, 'matches', r.match_id, 'throws', r.id), r);
+  }
+  batch.update(doc(db, 'matches', matchId), statusUpdates);
+  await batch.commit();
+}
+
+/**
+ * Atomically marks a throw as undone and updates the parent match status/turn in one batch.
+ */
+export async function commitUndoAndMatchStatus(
+  matchId: string,
+  throwId: string,
+  statusUpdates: Partial<Pick<MatchRecord, 'status' | 'current_turn_player_id' | 'winner_id'>>
+): Promise<void> {
+  if (!db) {
+    const localDb = readLocalDb();
+    const tIdx = localDb.throws.findIndex((t) => t.id === throwId);
+    if (tIdx !== -1) {
+      localDb.throws[tIdx] = { ...localDb.throws[tIdx], is_undone: true };
+    }
+    const mIdx = localDb.matches.findIndex((m) => m.id === matchId);
+    if (mIdx !== -1) {
+      localDb.matches[mIdx] = { ...localDb.matches[mIdx], ...statusUpdates };
+    }
+    writeLocalDb(localDb);
+    return;
+  }
+
+  const batch = writeBatch(db);
+  batch.update(doc(db, 'matches', matchId, 'throws', throwId), { is_undone: true });
+  batch.update(doc(db, 'matches', matchId), statusUpdates);
+  await batch.commit();
+}
+
+/**
+ * Permanently deletes a match and all subcollections (`match_players`, `throws`,
+ * `spectators`, `chat_messages`). Guarded in UI by Admin-PIN verification.
+ */
+export async function deleteMatchCompletely(matchId: string): Promise<void> {
+  if (!db) {
+    const localDb = readLocalDb();
+    localDb.matches = localDb.matches.filter((m) => m.id !== matchId);
+    localDb.match_players = localDb.match_players.filter((mp) => mp.match_id !== matchId);
+    localDb.throws = localDb.throws.filter((t) => t.match_id !== matchId);
+    writeLocalDb(localDb);
+    return;
+  }
+
+  const firestore = db;
+  const subcollections = ['throws', 'match_players', 'spectators', 'chat_messages'] as const;
+  const refsToDelete = [];
+
+  for (const sub of subcollections) {
+    const snap = await getDocs(collection(firestore, 'matches', matchId, sub));
+    for (const d of snap.docs) {
+      refsToDelete.push(d.ref);
+    }
+  }
+  refsToDelete.push(doc(firestore, 'matches', matchId));
+
+  // Commit deletions in chunks of 400 to stay comfortably under Firestore's 500-write batch limit
+  for (let i = 0; i < refsToDelete.length; i += 400) {
+    const chunk = refsToDelete.slice(i, i + 400);
+    const batch = writeBatch(firestore);
+    for (const ref of chunk) {
+      batch.delete(ref);
+    }
+    await batch.commit();
+  }
+}
+
 export async function listMatchHistory(maxItems = 40): Promise<MatchBundle[]> {
   if (!db) {
     const localDb = readLocalDb();

@@ -20,8 +20,10 @@ rules_version = '2';
 //   `throws`, `spectators`, `chat_messages`) require `isApprovedMember()`
 //   for reads (supporting History and TV Spectator mode, including
 //   read-only legacy documents) and enforce per-device ownership on writes.
-// - Deletes are disabled across all collections except a spectator
-//   cleaning up their own presence document (`matches/{matchId}/spectators/{uid}`).
+// - Deletes are disabled on `_config/access`, `members`, and `players`.
+//   Approved members may delete `matches` and their subcollections
+//   (`match_players`, `throws`, `spectators`, `chat_messages`) to support
+//   Admin-PIN match deletion and spectator presence cleanup.
 // - Strict schema, type, size, range, immutability, parent-existence,
 //   per-device ownership, and state-transition validation are enforced
 //   on every create and update.
@@ -89,7 +91,7 @@ rules_version = '2';
 //                     Path B: non-legacy host/participant game progress;
 //                     Path C: non-legacy host privacy/chat controls;
 //                     Path D: stale/admin closure to finished with null turn/winner, incl. legacy matches),
-//             delete disallowed
+//             delete (approved, for Admin-PIN match deletion)
 //
 // Subcollection: matches/{matchId}/match_players
 // Document ID: {matchPlayerId} (UUID string, 1..64 chars)
@@ -102,7 +104,7 @@ rules_version = '2';
 //   - device_uid: string (required, immutable, 1..64 chars, must equal request.auth.uid on create)
 //   - player: map (required, immutable, { id, name, avatar_color, created_at }, player.id == player_id)
 // Operations: read (approved), create (approved + device_uid == auth.uid + host batch create OR open non-legacy lobby join),
-//             update & delete disallowed
+//             update disallowed, delete (approved, for Admin-PIN match deletion)
 //
 // Subcollection: matches/{matchId}/throws
 // Document ID: {throwId} (UUID string, 1..64 chars)
@@ -120,7 +122,8 @@ rules_version = '2';
 //   - is_undone: bool (required, must be false on create; update only false -> true)
 //   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
 // Operations: read (approved), create (approved + match device member + parent match exists and status == 'playing'),
-//             update (approved + match device member + parent match exists; only is_undone false->true), delete disallowed
+//             update (approved + match device member + parent match exists; only is_undone false->true),
+//             delete (approved, for Admin-PIN match deletion)
 //
 // Subcollection: matches/{matchId}/spectators
 // Document ID: {spectatorUid} (Firebase Auth UID)
@@ -128,7 +131,7 @@ rules_version = '2';
 //   - uid: string (required, matches spectatorUid, 1..64 chars)
 //   - last_seen_at: timestamp (required, must equal request.time)
 // Operations: read (approved), create/update (approved + owner + parent match exists and live public),
-//             delete (approved + owner, for presence cleanup on unmount)
+//             delete (approved, for presence cleanup on unmount and Admin-PIN match deletion)
 //
 // Subcollection: matches/{matchId}/chat_messages
 // Document ID: {msgId} (UUID string, 1..64 chars)
@@ -140,7 +143,8 @@ rules_version = '2';
 //   - text: string (required, immutable, 1..120 chars, no ASCII digits 0-9)
 //   - created_at: string (required, immutable, ISO 8601 date string, 19..40 chars)
 // Operations: read (approved), create (approved + sender_uid == auth.uid + parent match exists, live public & chat enabled
-//             + batched members/{uid}.last_chat_at == request.time), update & delete disallowed
+//             + batched members/{uid}.last_chat_at == request.time), update disallowed,
+//             delete (approved, for Admin-PIN match deletion)
 //
 // Supported Client Queries (src/services/access.ts, src/services/repository.ts):
 //   - members/{uid}: getDoc by auth.uid
@@ -665,7 +669,7 @@ service cloud.firestore {
                           'winner_id' in request.resource.data &&
                           request.resource.data.winner_id == null)
                        );
-      allow delete: if false;
+      allow delete: if isApprovedMember();
 
       // Match participants (host batched creation OR new device joining an open non-legacy lobby)
       match /match_players/{matchPlayerId} {
@@ -679,7 +683,8 @@ service cloud.firestore {
                            'host_device_uid' in get(/databases/$(database)/documents/matches/$(matchId)).data &&
                            get(/databases/$(database)/documents/matches/$(matchId)).data.host_device_uid is string &&
                            get(/databases/$(database)/documents/matches/$(matchId)).data.status == 'lobby'));
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isApprovedMember();
       }
 
       // Throw log (append-only by match host/participant while playing; undo flips is_undone strictly false -> true)
@@ -699,10 +704,10 @@ service cloud.firestore {
                          request.resource.data.is_undone == true &&
                          exists(/databases/$(database)/documents/matches/$(matchId)) &&
                          isMatchDeviceMember(matchId);
-        allow delete: if false;
+        allow delete: if isApprovedMember();
       }
 
-      // Spectator presence heartbeats (owner-only upsert/cleanup while parent match is live public)
+      // Spectator presence heartbeats (owner-only upsert while parent match is live public; approved delete for cleanup/admin match deletion)
       match /spectators/{spectatorUid} {
         allow read: if isApprovedMember();
         allow create, update: if isApprovedMember() &&
@@ -711,7 +716,7 @@ service cloud.firestore {
                                  request.resource.data.last_seen_at == request.time &&
                                  exists(/databases/$(database)/documents/matches/$(matchId)) &&
                                  isMatchLivePublic(get(/databases/$(database)/documents/matches/$(matchId)).data);
-        allow delete: if isApprovedMember() && isOwner(spectatorUid);
+        allow delete: if isApprovedMember();
       }
 
       // Spectator live chat (append-only, no digits allowed, 10s server-side rate limit via members/{uid}.last_chat_at)
@@ -724,7 +729,8 @@ service cloud.firestore {
                          isMatchLivePublic(get(/databases/$(database)/documents/matches/$(matchId)).data) &&
                          isMatchChatEnabled(get(/databases/$(database)/documents/matches/$(matchId)).data) &&
                          getAfter(/databases/$(database)/documents/members/$(request.auth.uid)).data.last_chat_at == request.time;
-        allow update, delete: if false;
+        allow update: if false;
+        allow delete: if isApprovedMember();
       }
     }
 

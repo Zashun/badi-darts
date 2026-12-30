@@ -503,6 +503,8 @@ export function App() {
 
   return (
     <div className="glass-backdrop min-h-dvh text-zinc-50">
+      <div className="glass-bg-layer" aria-hidden="true" />
+      <div className="relative z-10 min-h-dvh">
       {liveAlert && !inActiveMatch && (
         <div className="glass-panel fixed left-1/2 top-16 z-50 flex w-[min(94vw,440px)] -translate-x-1/2 items-center justify-between gap-2.5 rounded-2xl border-emerald-400/55 px-3.5 py-2.5 shadow-2xl">
           <div className="flex min-w-0 items-center gap-2.5">
@@ -677,6 +679,10 @@ export function App() {
                 prev ? { ...prev, match: updated } : prev
               );
             }}
+            onMatchDeleted={() => {
+              setSelectedHistoryBundle(null);
+              setActiveTab('history');
+            }}
           />
         ) : activeTab === 'live' ? (
           <LiveMatchesView
@@ -707,6 +713,7 @@ export function App() {
           liveCount={liveCount}
         />
       )}
+      </div>
     </div>
   );
 }

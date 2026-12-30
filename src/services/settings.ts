@@ -1,13 +1,16 @@
 import { useEffect, useState } from 'react';
 
 export type AppTheme = 'glass' | 'pro_arena';
+export type VoiceLanguage = 'de' | 'en';
 
 export interface AppSettings {
   theme: AppTheme;
   voiceEnabled: boolean;
+  voiceLanguage: VoiceLanguage;
+  ttsWorkerUrl: string;
   hapticsEnabled: boolean;
   soundEffectsEnabled: boolean;
-  volume: number; // 0.0 .. 2.0 (1.0 = 100%, up to 200% boost for Web Audio SFX)
+  volume: number; // 0.0 .. 2.0 (1.0 = 100%, up to 200% boost for Web Audio SFX & studio voice)
   preferredVoiceUri: string;
   chatDisplayEnabled: boolean;
   chatVoiceEnabled: boolean;
@@ -18,10 +21,16 @@ export interface AppSettings {
 
 const SETTINGS_KEY = 'badi_darts_settings_v1';
 const LEGACY_MUTE_KEY = 'badi_darts_muted';
+const ENV_TTS_WORKER_URL =
+  typeof import.meta !== 'undefined' && import.meta.env?.VITE_TTS_WORKER_URL
+    ? String(import.meta.env.VITE_TTS_WORKER_URL)
+    : '';
 
 const DEFAULT_SETTINGS: AppSettings = {
   theme: 'glass',
   voiceEnabled: true,
+  voiceLanguage: 'de',
+  ttsWorkerUrl: ENV_TTS_WORKER_URL,
   hapticsEnabled: true,
   soundEffectsEnabled: true,
   volume: 1.0,
@@ -53,6 +62,11 @@ function readSettingsFromStorage(): AppSettings {
       return {
         theme: parsed.theme === 'pro_arena' ? 'pro_arena' : 'glass',
         voiceEnabled: parsed.voiceEnabled ?? DEFAULT_SETTINGS.voiceEnabled,
+        voiceLanguage: parsed.voiceLanguage === 'en' ? 'en' : 'de',
+        ttsWorkerUrl:
+          typeof parsed.ttsWorkerUrl === 'string' && parsed.ttsWorkerUrl.trim()
+            ? parsed.ttsWorkerUrl.trim()
+            : ENV_TTS_WORKER_URL,
         hapticsEnabled: parsed.hapticsEnabled ?? DEFAULT_SETTINGS.hapticsEnabled,
         soundEffectsEnabled: parsed.soundEffectsEnabled ?? DEFAULT_SETTINGS.soundEffectsEnabled,
         volume:

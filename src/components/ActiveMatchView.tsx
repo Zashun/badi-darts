@@ -51,6 +51,7 @@ import {
 } from '../services/repository';
 import { useAppSettings } from '../services/settings';
 import { announceChatMessage, ensureSpeechAutoUnlock, unlockSpeech } from '../services/speech';
+import { prefetchMatchPlayerVoices } from '../services/voiceCache';
 import type { ChatMessageRecord } from '../types/darts';
 import { Dartboard } from './Dartboard';
 import { Keypad } from './Keypad';
@@ -187,6 +188,16 @@ export function ActiveMatchView({
   useEffect(() => {
     ensureSpeechAutoUnlock();
   }, []);
+
+  // Prefetch dynamic player name voice clips silently in background (cached cross-match in IndexedDB)
+  useEffect(() => {
+    if (!match?.id || matchPlayers.length === 0) return;
+    if (!settings.voiceEnabled || !settings.ttsWorkerUrl) return;
+    const names = matchPlayers
+      .filter((mp) => mp.player && !isBotPlayerId(mp.player.id))
+      .map((mp) => mp.player?.name);
+    void prefetchMatchPlayerVoices(names, settings.voiceLanguage);
+  }, [match?.id, matchPlayers, settings.voiceEnabled, settings.ttsWorkerUrl, settings.voiceLanguage]);
 
   const isAbortedForBot = Boolean(
     match && matchState && match.status === 'finished' && !matchState.isFinished
@@ -629,23 +640,43 @@ export function ActiveMatchView({
         </div>
       </div>
 
+      {/* Dismissible Sync Warning Banner (ensures no throw can fail silently) */}
+      {sync.error && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b border-rose-500/45 bg-rose-950/75 px-3 py-1.5 text-xs font-bold text-rose-100">
+          <span className="truncate">{sync.error}</span>
+          <button
+            type="button"
+            onClick={sync.clearError}
+            className="shrink-0 rounded-lg bg-rose-500/25 px-2 py-0.5 text-[11px] font-black text-rose-100 hover:bg-rose-500/40"
+          >
+            OK
+          </button>
+        </div>
+      )}
+
       {/* Main Content Area:
           - Mobile (< md): stacked (Scoreboard + Board + Live History on top, CurrentVisitBar + Keypad below)
-          - Tablet Landscape & PC (>= md): 2-column Glass dashboard */}
+          - Tablet Landscape & PC (>= md): fluid animated split (right keypad expands when board collapses) */}
       <div className="relative flex min-h-0 flex-1 flex-col md:flex-row md:overflow-hidden">
         {/* Left / Top Column */}
-        <div className="no-scrollbar flex-1 overflow-y-auto px-2.5 py-2 sm:px-4 md:py-3">
+        <div className="no-scrollbar min-w-0 flex-1 overflow-y-auto px-2.5 py-2 sm:px-4 md:py-3">
           <div
-            className={`mx-auto flex max-w-6xl flex-col gap-2.5 ${
+            className={`mx-auto flex max-w-6xl flex-col gap-2.5 transition-all duration-300 ${
               effectiveSpectator
                 ? 'md:grid md:grid-cols-12 md:items-start md:gap-4'
-                : 'xl:grid xl:grid-cols-12 xl:items-start xl:gap-4'
+                : boardOpen
+                  ? 'xl:grid xl:grid-cols-12 xl:items-start xl:gap-4'
+                  : ''
             }`}
           >
             {/* Scoreboard + Live History */}
             <div
               className={`w-full space-y-2.5 ${
-                effectiveSpectator ? 'md:col-span-6 lg:col-span-6' : 'xl:col-span-7'
+                effectiveSpectator
+                  ? 'md:col-span-6 lg:col-span-6'
+                  : boardOpen
+                    ? 'xl:col-span-7'
+                    : ''
               }`}
             >
               <Scoreboard matchState={matchState} />
@@ -754,10 +785,16 @@ export function ActiveMatchView({
           </div>
         </div>
 
-        {/* Right / Bottom Column: CurrentVisitBar + Thumb-Zone Keypad */}
+        {/* Right / Bottom Column: Fluid animated width & full-height Keypad */}
         {!effectiveSpectator && !matchState.isFinished && !isAborted && (
-          <div className="glass-panel pb-safe shrink-0 border-x-0 border-b-0 px-2.5 pt-2 md:flex md:w-[375px] md:flex-col md:justify-center md:overflow-y-auto md:border-l md:border-t-0 md:px-4 md:py-3 lg:w-[420px] xl:w-[450px]">
-            <div className="mx-auto w-full max-w-2xl space-y-2">
+          <div
+            className={`glass-panel pb-safe shrink-0 border-x-0 border-b-0 px-2.5 pt-2 transition-[width,padding] duration-300 ease-out md:flex md:h-full md:flex-col md:overflow-y-auto md:border-l md:border-t-0 md:px-4 md:py-3 ${
+              boardOpen
+                ? 'md:w-[45%] lg:w-[46%] xl:w-[46%]'
+                : 'md:w-[58%] lg:w-[60%] xl:w-[60%]'
+            }`}
+          >
+            <div className="mx-auto flex min-h-0 w-full flex-1 flex-col gap-2">
               {!match.is_single_device && !isMyTurn && (
                 <div className="flex items-center justify-between rounded-xl border border-white/10 bg-black/30 px-3 py-2 text-xs">
                   <span className="font-semibold text-zinc-200">
@@ -945,6 +982,7 @@ export function ActiveMatchView({
               <Keypad
                 matchState={matchState}
                 disabled={keypadDisabled}
+                expanded={!boardOpen}
                 onDart={async (seg, mult) => {
                   unlockSpeech();
                   return submitDart(seg, mult);

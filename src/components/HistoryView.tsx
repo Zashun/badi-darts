@@ -10,7 +10,7 @@ interface HistoryViewProps {
   onSelectMatch: (bundle: MatchBundle) => void;
 }
 
-type HistoryFilter = 'all' | 'live' | 'finished' | 'private';
+type HistoryFilter = 'all' | 'live' | 'finished' | 'aborted' | 'private';
 
 export function HistoryView({ onSelectMatch }: HistoryViewProps) {
   const [settings] = useAppSettings();
@@ -50,17 +50,29 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
     const mine = isMyDeviceMatch(b);
     const isPrivate = b.match.is_history_public === false;
     const isOngoing = isMatchEffectivelyLive(b.match, b.throws);
+    const isAborted =
+      !isOngoing &&
+      b.match.status === 'finished' &&
+      !b.match.winner_id &&
+      !computeMatchState(b.match, b.matchPlayers, b.throws).winnerId;
     const liveHiddenForOthers = isOngoing && b.match.is_live_public === false && !mine;
 
     if (filter === 'private') {
       return mine && (isPrivate || b.match.is_live_public === false);
     }
 
+    if (filter === 'aborted') {
+      if (isPrivate && !mine) return false;
+      return isAborted;
+    }
+
     if (isPrivate) return false;
     if (liveHiddenForOthers) return false;
+    // Aborted games live exclusively in the "Abgebrochen" tab
+    if (isAborted) return false;
 
     if (filter === 'live') return isOngoing;
-    if (filter === 'finished') return !isOngoing;
+    if (filter === 'finished') return !isOngoing && !isAborted;
     return true;
   });
 
@@ -78,12 +90,18 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
       <div className="flex items-center justify-between gap-2">
         <div>
           <h1 className="text-xl font-black text-white sm:text-2xl">
-            {filter === 'private' ? 'Private Matches' : 'Historie'}
+            {filter === 'private'
+              ? 'Private Matches'
+              : filter === 'aborted'
+                ? 'Abgebrochene Matches'
+                : 'Historie'}
           </h1>
           <p className="text-xs text-zinc-400">
             {filter === 'private'
               ? 'Nur auf diesem Gerät sichtbare private Spiele.'
-              : 'Öffentliche laufende und beendete BaDi Darts Spiele.'}
+              : filter === 'aborted'
+                ? 'Vorzeitig beendete oder nach 3 h Inaktivität abgebrochene Spiele.'
+                : 'Öffentliche laufende und beendete BaDi Darts Spiele.'}
           </p>
         </div>
         <button
@@ -97,18 +115,19 @@ export function HistoryView({ onSelectMatch }: HistoryViewProps) {
       </div>
 
       {/* Filter Pills */}
-      <div className={`glass-card grid grid-cols-4 gap-1 p-1 ${isArena ? 'rounded-lg' : 'rounded-2xl'}`}>
+      <div className={`glass-card no-scrollbar flex gap-1 overflow-x-auto p-1 ${isArena ? 'rounded-lg' : 'rounded-2xl'}`}>
         {([
           { id: 'all', label: 'Alle' },
           { id: 'live', label: 'Live' },
           { id: 'finished', label: 'Beendet' },
+          { id: 'aborted', label: 'Abgebrochen' },
           { id: 'private', label: 'Privat' },
         ] as const).map((tab) => (
           <button
             key={tab.id}
             type="button"
             onClick={() => setFilter(tab.id)}
-            className={`flex min-h-[40px] items-center justify-center gap-1 text-xs font-bold transition ${
+            className={`flex min-h-[42px] min-w-[74px] flex-1 shrink-0 items-center justify-center gap-1 px-2 text-xs font-bold transition ${
               isArena ? 'rounded-md uppercase tracking-wide' : 'rounded-xl'
             } ${
               filter === tab.id
