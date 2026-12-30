@@ -10,7 +10,7 @@ Kompakte Referenz für zukünftige AI-Sessions. **Kein Fließtext** – nur Fakt
 - Backend / Sync: **Firebase Cloud Firestore** (`onSnapshot`) + **Anonymous Auth**; LocalStorage-Fallback ohne `.env`
 - PWA: `public/manifest.json` (`orientation: "any"`), `public/sw.js` (Build-Time Cache-Stamping, `manifest.json` uncached), Auto-Update
 - Live-URL / CI: `https://zashun.github.io/badi-darts/` (`.github/workflows/deploy.yml` bei Push auf `main`)
-- Audio / Haptik: Studio-Voice-Pack (`public/audio/de/`, `en/`, `special/` — Specials immer EN, einmalig via Gemini TTS generiert) + optionaler **Cloudflare Worker TTS-Proxy** (`workers/tts-proxy/`) + `IndexedDB`-Cache (`voiceCache.ts`) für dynamische Spielernamen, Web Speech Fallback, Web Audio API Master-Bus mit `DynamicsCompressorNode`-Limiter (**0–200 % Boost** auch für Stimme!), `navigator.vibrate`
+- Audio / Haptik: Vollständiges Studio-Voice-Pack (137 MP3s in `public/audio/de/`, `en/`, `special/` — 7 englische PDC-Specials via Gemini `Fenrir`, 130 DE/EN-Clips via `edge-tts` `ConradNeural`/`RyanNeural`, `-14 LUFS`) + **Cloudflare Worker TTS-Proxy** (`workers/tts-proxy/`, `VITE_TTS_WORKER_URL`) + `IndexedDB`-Cache (`voiceCache.ts`) für dynamische Spielernamen, Web Speech Fallback, Web Audio API Master-Bus mit `DynamicsCompressorNode`-Limiter (**0–200 % Boost**), `navigator.vibrate`
 
 ## Key-Files (1 Zeile pro Datei)
 - `index.html` – Titel `BaDi Darts`, Dark-Mode, Safe-Area-Viewport, PNG-Favicon & Manifest
